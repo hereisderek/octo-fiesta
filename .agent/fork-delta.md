@@ -18,12 +18,16 @@ git log --author=Derek --no-merges --name-only --format= upstream/dev..dev | sor
 | **Optional GDStudio HTTP handler plugin** loaded from `/config/gdstudio/gdstudio-proxy.dll` | `GDStudioHandlerPlugin.cs`, `GDStudioHttpClientConfiguration.cs` |
 | **Multiple `MUSIC_SERVICE` providers** (comma list; `MusicService` stays the enum, multi-value parsed separately); Apple Music is opt-in via this setting | `Models/Settings/SubsonicSettings.cs`, `Program.cs`, `MusicServicesSettingTests` |
 | **Composite resilience**: an offline or hanging provider never fails the query against the others | `Services/Composite/*`, `CompositeResilienceTests` |
-| **Per-provider `DownloadPath`** override (e.g. `Deezer__DownloadPath`) | `Services/Common/BaseDownloadService.cs`, `BaseDownloadServiceProviderPathOverrideTests` |
-| **Bitrate-aware collisions**: on filename collision keep the higher-bitrate file; `ALLOW_BITRATE_UPGRADE` gates replacing an existing file | `BaseDownloadService.cs`, `BaseDownloadServiceDedupeTests` |
-| **Origin suffix** on undownloaded external songs (e.g. `GDStudio-Apple`); an `externalProvider` field was tried and reverted | `SubsonicResponseBuilder.cs`, `ExternalSongSuffixTests`, `ExternalOriginFieldTests` |
+| **Bitrate upgrade on collision**: `ALLOW_BITRATE_UPGRADE=true` replaces an existing same-name file when the new download has a higher bitrate; otherwise upstream's numbered-variant behaviour applies | `BaseDownloadService.cs` (`IsBitrateUpgrade`, in `SaveDownloadStreamToFileAsync`), `SubsonicSettings.cs`, `BaseDownloadServiceDedupeTests` |
+| **Origin suffix** on undownloaded external songs (e.g. `GDStudio-Apple`); only used when the provider gives no `ExpectedFormat` | `SubsonicResponseBuilder.cs` (`GetSuffixContentTypeAndBitrate`), `ExternalSongSuffixTests`, `ExternalOriginFieldTests` |
 | **On-the-fly `rest/download`** | `Controllers/SubSonicController.cs`, `SubsonicControllerStreamTests` |
 | **Docker image tagged `latest`** on dev | `.github/workflows/docker.yml` |
 | **Docs/config**: provider docs, GDStudio and Apple Music settings, combined example | `README.md`, `.env.example`, `docker-compose.yml`, `docs/configuration.md`, `docs/supported-music-providers.md` |
+
+## Dropped in favour of upstream (2026-11-30 merge)
+
+- Per-provider `DownloadPath` override: upstream now has `DownloadPathResolver` and `<PROVIDER>_DOWNLOAD_PATH`. Use that.
+- Skip-on-collision (keep existing file): replaced by upstream's numbered variants.
 
 ## Merge hotspots (upstream files I edited)
 
