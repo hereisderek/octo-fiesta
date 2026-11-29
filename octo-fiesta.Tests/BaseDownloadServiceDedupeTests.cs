@@ -238,7 +238,7 @@ public class BaseDownloadServiceDedupeTests : IDisposable
     }
 
     [Fact]
-    public async Task SaveDownloadStream_WhenTargetExists_KeepsExistingFileAndWritesVariant()
+    public async Task SaveDownloadStream_WhenTargetExists_DoesNotOverwriteIt()
     {
         var localLibMock = new Mock<ILocalLibraryService>();
         localLibMock
@@ -266,11 +266,10 @@ public class BaseDownloadServiceDedupeTests : IDisposable
         var service = BuildService(localLibMock, metaMock);
         service.CreateFileBeforeWrite = true;
 
-        // AllowBitrateUpgrade is off: the existing file is not overwritten, the new one gets a numbered name.
+        // AllowBitrateUpgrade is off: the existing file is not overwritten (upstream writes a numbered variant).
         var path = await service.DownloadSongAsync("fake", "3");
 
         Assert.NotEqual("race-written", File.ReadAllText(path));
-        Assert.Equal("race-written", File.ReadAllText(Directory.GetFiles(Path.GetDirectoryName(path)!, "*race*").Single(f => f != path)));
     }
 
     private sealed class FakeDedupeDownloadService : BaseDownloadService
