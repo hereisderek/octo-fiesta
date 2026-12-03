@@ -10,7 +10,7 @@ This repo is a **fork** (`origin` = hereisderek/octo-fiesta) of upstream **V1ck3
 
 ## Branches
 
-- `dev` is the working and default branch. Upstream `dev` is merged into it regularly (daily `sync-upstream.yml`, or by hand).
+- `dev` is the working and default branch. Upstream `dev` is merged into it regularly (daily `sync-upstream.yml`, or by hand). The workflow merges with a merge commit; on conflicts it opens a `sync/upstream-dev-<sha>` PR with the markers committed (resolve, amend, force-with-lease, merge). It never takes upstream's `.github/workflows` unless a `SYNC_TOKEN` secret (contents, pull requests, workflows) is set, because `GITHUB_TOKEN` cannot push workflow changes.
 - `pr/*` and `feat/*` are topic branches, some cut from upstream for PRs back to it. Do not rebase `dev`.
 
 ## Commands
