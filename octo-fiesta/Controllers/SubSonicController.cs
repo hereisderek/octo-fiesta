@@ -171,6 +171,28 @@ public partial class SubsonicController : ControllerBase
     }
 
     /// <summary>
+    /// download is what some clients use to save a song for offline play. For an external
+    /// song it is served like stream (fetched on the fly, then kept in the library);
+    /// anything else (local songs, albums, playlists) goes to the Subsonic server as before.
+    /// </summary>
+    [HttpGet, HttpPost]
+    [Route("rest/download")]
+    [Route("rest/download.view")]
+    public async Task<IActionResult> Download()
+    {
+        var parameters = await ExtractAllParameters();
+        var id = parameters.GetValueOrDefault("id", "");
+        var (isExternal, _, type, _) = _localLibraryService.ParseExternalId(id);
+
+        if (isExternal && type == "song")
+        {
+            return await Stream();
+        }
+
+        return await GenericEndpoint(Request.Path.Value?.TrimStart('/') ?? "rest/download");
+    }
+
+    /// <summary>
     /// Downloads on-the-fly if needed.
     /// </summary>
     [HttpGet, HttpPost]
@@ -1053,18 +1075,24 @@ public partial class SubsonicController : ControllerBase
             externalAlbum = await _metadataService.GetAlbumAsync(match.ExternalProvider!, match.ExternalId!);
         }
 
+        // Edition labels are ignored, so "Song - Remastered 2024" does not come back next to "Song"
         var localSongTitles = new HashSet<string>();
         foreach (var song in localSongs)
         {
             if (song is Dictionary<string, object> dict && dict.TryGetValue("title", out var titleObj))
             {
+<<<<<<< HEAD
                 var title = titleObj?.ToString() ?? "";
                 localSongTitles.Add(StringNormalizer.CreateComparisonKey(title));
                 localSongTitles.Add(StringNormalizer.CreateSongTitleDedupeKey(title));
+=======
+                localSongTitles.Add(TrackMatcher.CreateTitleKey(titleObj?.ToString()));
+>>>>>>> upstream/dev
             }
         }
         foreach (var song in ChildElements(albumXml, "song"))
         {
+<<<<<<< HEAD
             var title = song.Attribute("title")?.Value;
             localSongTitles.Add(StringNormalizer.CreateComparisonKey(title));
             localSongTitles.Add(StringNormalizer.CreateSongTitleDedupeKey(title));
@@ -1073,6 +1101,13 @@ public partial class SubsonicController : ControllerBase
         var newSongs = externalAlbum?.Songs
             .Where(s => !localSongTitles.Contains(StringNormalizer.CreateComparisonKey(s.Title))
                 && !localSongTitles.Contains(StringNormalizer.CreateSongTitleDedupeKey(s.Title)))
+=======
+            localSongTitles.Add(TrackMatcher.CreateTitleKey(song.Attribute("title")?.Value));
+        }
+
+        var newSongs = externalAlbum?.Songs
+            .Where(s => !localSongTitles.Contains(TrackMatcher.CreateTitleKey(s.Title)))
+>>>>>>> upstream/dev
             .ToList() ?? new List<Song>();
 
         // XML clients get the Navidrome album element back untouched, missing tracks
@@ -1564,25 +1599,8 @@ public partial class SubsonicController : ControllerBase
                 {
                     _logger.LogInformation("Successfully permanentized cached song {Provider}:{ExternalId}", provider, externalId);
                 }
-                else
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            _logger.LogInformation("Scheduling downloading a song {Provider}:{ExternalId}", provider, externalId);
-                            await _downloadService.DownloadSongToPermanentAsync(provider, externalId, _hostApplicationLifetime.ApplicationStopping);
-                            _logger.LogInformation("Successfully downloaded song {Provider}:{ExternalId}", provider,
-                                externalId);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogError(ex,"Failed to download starred song");
-                        }
-                    });
 
-                }
-                // Return success - the song will be available locally after Navidrome scans
+                StarOnceLocalInBackground(provider, externalId, parameters, download: !permanentized);
                 return _responseBuilder.CreateResponse(format, "starred", new { });
             }
         }
@@ -1600,22 +1618,7 @@ public partial class SubsonicController : ControllerBase
                     "Starring external song not yet local: {Provider}:{ExternalId}, triggering download",
                     songProvider, songExternalId);
 
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        await _downloadService.DownloadSongToPermanentAsync(
-                            songProvider, songExternalId, _hostApplicationLifetime.ApplicationStopping);
-                        _logger.LogInformation("Successfully downloaded starred song {Provider}:{ExternalId}",
-                            songProvider, songExternalId);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Failed to download starred song {Provider}:{ExternalId}",
-                            songProvider, songExternalId);
-                    }
-                });
-
+                StarOnceLocalInBackground(songProvider, songExternalId, parameters, download: true);
                 return _responseBuilder.CreateResponse(format, "starred", new { });
             }
 
@@ -1634,6 +1637,43 @@ public partial class SubsonicController : ControllerBase
         {
             return _responseBuilder.CreateError(format, 0, $"Error connecting to Subsonic server: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Stars an external song on the Subsonic server once it is in the library: the client got its
+    /// answer already, so the star is sent with its credentials after the download and the scan.
+    /// </summary>
+    private void StarOnceLocalInBackground(string provider, string externalId, Dictionary<string, string> parameters, bool download)
+    {
+        var starParameters = new Dictionary<string, string>(parameters);
+        var stopping = _hostApplicationLifetime.ApplicationStopping;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (download)
+                {
+                    await _downloadService.DownloadSongToPermanentAsync(provider, externalId, stopping);
+                    _logger.LogInformation("Successfully downloaded starred song {Provider}:{ExternalId}", provider, externalId);
+                }
+
+                var localId = await _localLibraryService.WaitForLocalIdAfterScanAsync(provider, externalId, stopping);
+                if (string.IsNullOrEmpty(localId))
+                {
+                    _logger.LogWarning("Starred song {Provider}:{ExternalId} is not in the library after the scan, star not forwarded",
+                        provider, externalId);
+                    return;
+                }
+
+                starParameters["id"] = localId;
+                await _proxyService.RelayAsync("rest/star", starParameters);
+                _logger.LogInformation("Starred {Provider}:{ExternalId} as local song {LocalId}", provider, externalId, localId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to star song {Provider}:{ExternalId}", provider, externalId);
+            }
+        });
     }
 
     /// <summary>

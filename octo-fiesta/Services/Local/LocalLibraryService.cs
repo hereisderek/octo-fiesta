@@ -516,6 +516,7 @@ public partial class LocalLibraryService : ILocalLibraryService
             _ => null
         };
 
+<<<<<<< HEAD
         return new TrackInfo(GetString("title"), GetString("artist"), duration, ArtistNames: artists, IsrcList: isrcs, IsExplicit: isExplicit);
     }
 
@@ -1077,3 +1078,566 @@ public class LocalSongMapping
     /// </summary>
     public string? DownloadedQuality { get; set; }
 }
+=======
+        return new TrackInfo(GetString("title"), GetString("artist"), duration, ArtistNames: artists, IsrcList: isrcs, IsExplicit: isExplicit);
+    }
+
+    private static IEnumerable<JsonElement> EnumerateSongs(JsonElement songNode)
+    {
+        if (songNode.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var song in songNode.EnumerateArray())
+            {
+                yield return song;
+            }
+        }
+        else if (songNode.ValueKind == JsonValueKind.Object)
+        {
+            yield return songNode;
+        }
+    }
+
+    public (bool isExternal, string? provider, string? externalId) ParseSongId(string songId)
+    {
+        var (isExternal, provider, _, externalId) = ParseExternalId(songId);
+        return (isExternal, provider, externalId);
+    }
+
+    public (bool isExternal, string? provider, string? type, string? externalId) ParseExternalId(string id)
+    {
+        if (!id.StartsWith("ext-"))
+        {
+            return (false, null, null, null);
+        }
+        
+        var parts = id.Split('-');
+        
+        // Known types for the new format
+        var knownTypes = new HashSet<string> { "song", "album", "artist", "playlist" };
+        
+        // New format: ext-{provider}-{type}-{id} (e.g., ext-deezer-artist-259)
+        // Only use new format if parts[2] is a known type
+        if (parts.Length >= 4 && knownTypes.Contains(parts[2]))
+        {
+            var provider = parts[1];
+            var type = parts[2];
+            var externalId = string.Join("-", parts.Skip(3)); // Handle IDs with dashes
+            return (true, provider, type, externalId);
+        }
+        
+        // Legacy format: ext-{provider}-{id} (assumes "song" type for backward compatibility)
+        // This handles both 3-part IDs and 4+ part IDs where parts[2] is NOT a known type
+        if (parts.Length >= 3)
+        {
+            var provider = parts[1];
+            var externalId = string.Join("-", parts.Skip(2)); // Everything after provider is the ID
+            return (true, provider, "song", externalId);
+        }
+        
+        return (false, null, null, null);
+    }
+
+    private async Task<Dictionary<string, LocalSongMapping>> LoadMappingsAsync()
+    {
+        // Fast path: return cached mappings if available
+        if (_mappings != null) return _mappings;
+        
+        // Slow path: acquire lock to load from file (prevents race condition)
+        await _lock.WaitAsync();
+        try
+        {
+            // Double-check after acquiring lock
+            if (_mappings != null) return _mappings;
+            
+            if (File.Exists(_mappingFilePath))
+            {
+                var json = await File.ReadAllTextAsync(_mappingFilePath);
+                _mappings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, LocalSongMapping>>(json) 
+                            ?? new Dictionary<string, LocalSongMapping>();
+            }
+            else
+            {
+                _mappings = new Dictionary<string, LocalSongMapping>();
+            }
+            
+            return _mappings;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    private async Task SaveMappingsAsync(Dictionary<string, LocalSongMapping> mappings)
+    {
+        _mappings = mappings;
+        var json = System.Text.Json.JsonSerializer.Serialize(mappings, new System.Text.Json.JsonSerializerOptions 
+        { 
+            WriteIndented = true 
+        });
+        await File.WriteAllTextAsync(_mappingFilePath, json);
+    }
+
+    private async Task<bool> CheckUserIsAdminAsync(SubsonicCredentials? subsonicCredentials)
+    {
+        try
+        {
+            var authQuery = BuildAuthQuery(subsonicCredentials);
+            if (string.IsNullOrEmpty(authQuery))
+            {
+                return false;
+            }
+            
+            var url = $"{_subsonicSettings.Url}/rest/getUser?f=json&username={Uri.EscapeDataString(subsonicCredentials!.Username)}{authQuery}";
+            var response = await _httpClient.GetAsync(url);
+            
+            if (!response.IsSuccessStatusCode) return false;
+            
+            var content = await response.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(content);
+            
+            if (doc.RootElement.TryGetProperty("subsonic-response", out var subsonicResponse) &&
+                subsonicResponse.TryGetProperty("user", out var user) &&
+                user.TryGetProperty("adminRole", out var adminRole))
+            {
+                var isAdmin = adminRole.GetBoolean();
+                if (!isAdmin)
+                {
+                    _logger.LogDebug("Subsonic user '{User}' has no admin rights", subsonicCredentials.Username);
+                }
+                return isAdmin;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to check user admin rights");
+        }
+        
+        return false;
+    }
+
+    public async Task<List<(string PlaylistId, string PlaylistName)>> FindPlaylistsContainingSongAsync(string songId)
+    {
+        var result = new List<(string PlaylistId, string PlaylistName)>();
+
+        if (string.IsNullOrEmpty(songId))
+            return result;
+
+        var authQuery = BuildAuthQuery(_subsonicUserCredentials);
+        if (string.IsNullOrEmpty(authQuery))
+        {
+            _logger.LogWarning("Cannot search playlists: Subsonic credentials not set");
+            return result;
+        }
+
+        try
+        {
+            var playlistsUrl = $"{_subsonicSettings.Url}/rest/getPlaylists?f=json{authQuery}";
+            var response = await _httpClient.GetAsync(playlistsUrl);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Failed to get playlists: {StatusCode}", response.StatusCode);
+                return result;
+            }
+
+            var content = await response.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(content);
+
+            if (!doc.RootElement.TryGetProperty("subsonic-response", out var subResp) ||
+                !subResp.TryGetProperty("playlists", out var playlists) ||
+                !playlists.TryGetProperty("playlist", out var playlistNode))
+                return result;
+
+            foreach (var playlist in EnumerateJsonElements(playlistNode))
+            {
+                var playlistId = playlist.TryGetProperty("id", out var idEl) ? idEl.ToString() : null;
+                var playlistName = playlist.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null;
+                if (string.IsNullOrEmpty(playlistId)) continue;
+
+                var detailUrl = $"{_subsonicSettings.Url}/rest/getPlaylist?f=json&id={Uri.EscapeDataString(playlistId)}{authQuery}";
+                var detailResponse = await _httpClient.GetAsync(detailUrl);
+                if (!detailResponse.IsSuccessStatusCode) continue;
+
+                var detailContent = await detailResponse.Content.ReadAsStringAsync();
+                using var detailDoc = JsonDocument.Parse(detailContent);
+
+                if (!detailDoc.RootElement.TryGetProperty("subsonic-response", out var subResp2) ||
+                    !subResp2.TryGetProperty("playlist", out var playlistDetail) ||
+                    !playlistDetail.TryGetProperty("entry", out var entries))
+                    continue;
+
+                foreach (var entry in EnumerateJsonElements(entries))
+                {
+                    var entrySongId = entry.TryGetProperty("id", out var songIdEl) ? songIdEl.ToString() : null;
+                    if (entrySongId == songId)
+                    {
+                        result.Add((playlistId, playlistName ?? ""));
+                        break;
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to search playlists for song {SongId}", songId);
+        }
+
+        return result;
+    }
+
+    public async Task MigratePlaylistEntriesAsync(string oldSongId, string newSongId, List<(string PlaylistId, string PlaylistName)> affectedPlaylists)
+    {
+        if (oldSongId == newSongId || affectedPlaylists.Count == 0)
+            return;
+
+        var authQuery = BuildAuthQuery(_subsonicUserCredentials);
+        if (string.IsNullOrEmpty(authQuery))
+        {
+            _logger.LogWarning("Cannot migrate playlists: Subsonic credentials not set");
+            return;
+        }
+
+        foreach (var (playlistId, playlistName) in affectedPlaylists)
+        {
+            try
+            {
+                // Re-fetch current playlist state
+                var detailUrl = $"{_subsonicSettings.Url}/rest/getPlaylist?f=json&id={Uri.EscapeDataString(playlistId)}{authQuery}";
+                var detailResponse = await _httpClient.GetAsync(detailUrl);
+                if (!detailResponse.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("Failed to fetch playlist {PlaylistId} for migration: {StatusCode}", playlistId, detailResponse.StatusCode);
+                    continue;
+                }
+
+                var detailContent = await detailResponse.Content.ReadAsStringAsync();
+                using var detailDoc = JsonDocument.Parse(detailContent);
+
+                if (!detailDoc.RootElement.TryGetProperty("subsonic-response", out var subResp) ||
+                    !subResp.TryGetProperty("playlist", out var playlistDetail) ||
+                    !playlistDetail.TryGetProperty("entry", out var entries))
+                    continue;
+
+                var songIds = new List<string>();
+                foreach (var entry in EnumerateJsonElements(entries))
+                {
+                    var id = entry.TryGetProperty("id", out var idEl) ? idEl.ToString() : null;
+                    if (!string.IsNullOrEmpty(id))
+                        songIds.Add(id);
+                }
+
+                if (songIds.Count == 0 || !songIds.Contains(oldSongId))
+                    continue;
+
+                // Build updated list with replacement
+                var updatedSongIds = songIds.Select(id => id == oldSongId ? newSongId : id).ToList();
+
+                // Build updatePlaylist URL: remove all entries + re-add in order
+                var url = $"{_subsonicSettings.Url}/rest/updatePlaylist?f=json&playlistId={Uri.EscapeDataString(playlistId)}";
+                for (var i = 0; i < songIds.Count; i++)
+                    url += $"&songIndexToRemove={i}";
+                foreach (var id in updatedSongIds)
+                    url += $"&songIdToAdd={Uri.EscapeDataString(id)}";
+                url += authQuery;
+
+                var updateResponse = await _httpClient.GetAsync(url);
+                if (updateResponse.IsSuccessStatusCode)
+                {
+                    _logger.LogInformation("Migrated playlist '{PlaylistName}' ({PlaylistId}): replaced song {OldId} with {NewId}",
+                        playlistName, playlistId, oldSongId, newSongId);
+                }
+                else
+                {
+                    _logger.LogWarning("Failed to update playlist '{PlaylistName}' ({PlaylistId}): {StatusCode}",
+                        playlistName, playlistId, updateResponse.StatusCode);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Error migrating playlist '{PlaylistName}' ({PlaylistId})", playlistName, playlistId);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Enumerates JSON elements that can be either a single object or an array
+    /// </summary>
+    private static IEnumerable<JsonElement> EnumerateJsonElements(JsonElement node)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var element in node.EnumerateArray())
+                yield return element;
+        }
+        else if (node.ValueKind == JsonValueKind.Object)
+        {
+            yield return node;
+        }
+    }
+
+    private string BuildAuthQuery(SubsonicCredentials? credentials)
+    {
+        if (credentials == null)
+        {
+            return string.Empty;
+        }
+        var parts = new List<string>
+        {
+            $"u={Uri.EscapeDataString(credentials.Username)}",
+            $"v={Uri.EscapeDataString(credentials.ApiVersion)}",
+            $"c={Uri.EscapeDataString(credentials.ClientName)}"
+        };
+
+        if (!string.IsNullOrWhiteSpace(credentials.Token) && !string.IsNullOrWhiteSpace(credentials.Salt))
+        {
+            parts.Add($"t={Uri.EscapeDataString(credentials.Token)}");
+            parts.Add($"s={Uri.EscapeDataString(credentials.Salt)}");
+        }
+        else if (!string.IsNullOrWhiteSpace(credentials.Password))
+        {
+            parts.Add($"p={Uri.EscapeDataString(credentials.Password)}");
+        }
+        
+        return "&" + string.Join("&", parts);
+    }
+
+    public string GetDownloadDirectory() => _downloadDirectory;
+
+    public void SetSubsonicCredentials(Dictionary<string, string> parameters)
+    {
+        if (_subsonicUserCredentials != null) return;
+        
+        var credentials = SubsonicCredentials.TryFromDictionary(parameters);
+        
+        if (credentials != null)
+        {
+            _subsonicUserCredentials = credentials;
+            _logger.LogInformation("Subsonic credentials captured for user '{User}'", credentials.Username);
+        }
+        else
+        {
+            _logger.LogWarning("Failed to capture subsonic credentials from request parameters. Invalid or empty parameters");
+        }
+    }
+
+    public async Task<bool> TriggerLibraryScanAsync()
+    {
+        if (_subsonicSettings.DisableLibraryScan)
+        {
+            _logger.LogDebug("Library scan disabled (DisableLibraryScan=true) - skipping scan trigger");
+            return false;
+        }
+
+        var requestCredentials = await ResolveAdminCapableCredentialsAsync();
+        
+        if (requestCredentials == null)
+        {
+            _logger.LogWarning("Can not trigger library scan due to no available admin credentials");
+            return false;
+        }
+        
+        // Debounce: avoid triggering too many successive scans
+        var debounceRemaining = ScanDebounceInterval - (DateTime.UtcNow - _lastScanTrigger);
+        if (debounceRemaining > TimeSpan.Zero)
+        {
+            _logger.LogDebug("Scan debounced - trailing scan in {Delay}s",
+                Math.Ceiling(debounceRemaining.TotalSeconds));
+            ScheduleTrailingScan(debounceRemaining);
+            return true;
+        }
+
+        // A startScan issued while a scan is already running is ignored by the server
+        var runningScan = await GetScanStatusAsync();
+        if (runningScan?.Scanning == true)
+        {
+            _logger.LogDebug("A library scan is already running, waiting for it to finish before scanning again");
+            await WaitForScanToFinishAsync(CancellationToken.None);
+        }
+
+        _lastScanTrigger = DateTime.UtcNow;
+
+        try
+        {
+            var authQuery = BuildAuthQuery(requestCredentials);
+            var url = $"{_subsonicSettings.Url}/rest/startScan?f=json{authQuery}";
+            
+            _logger.LogInformation("Triggering Subsonic library scan...");
+            
+            var response = await _httpClient.GetAsync(url);
+            
+            if (response.IsSuccessStatusCode)
+            {
+                var content = await response.Content.ReadAsStringAsync();
+                _logger.LogInformation("Subsonic scan triggered successfully: {Response}", content);
+                return true;
+            }
+            else
+            {
+                _logger.LogWarning("Failed to trigger Subsonic scan: {StatusCode}", response.StatusCode);
+                return false;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error triggering Subsonic library scan");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Arms a single scan for when the debounce window expires, so the last change of a
+    /// batch is scanned instead of being dropped with the request that was debounced.
+    /// </summary>
+    private void ScheduleTrailingScan(TimeSpan delay)
+    {
+        lock (_trailingScanGate)
+        {
+            if (_trailingScanPending)
+            {
+                return;
+            }
+
+            _trailingScanPending = true;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delay);
+
+                lock (_trailingScanGate)
+                {
+                    _trailingScanPending = false;
+                }
+
+                await TriggerLibraryScanAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to run trailing library scan");
+            }
+        });
+    }
+
+    public async Task<ScanStatus?> GetScanStatusAsync()
+    {
+        try
+        {
+            // Note: This endpoint works without authentication on most Subsonic/Navidrome servers
+            // when called from localhost.
+            // current behavior: tries to find admin credentials otherwise tries with not admin credentials
+            var requestCredentials = await ResolveAdminCapableCredentialsAsync();
+
+            if (requestCredentials == null) requestCredentials = _subsonicUserCredentials;
+
+            var authQuery = BuildAuthQuery(requestCredentials);
+            var url = $"{_subsonicSettings.Url}/rest/getScanStatus?f=json{authQuery}";
+            
+            var response = await _httpClient.GetAsync(url);
+            
+            if (response.IsSuccessStatusCode)
+            {
+                var content = await response.Content.ReadAsStringAsync();
+                var doc = JsonDocument.Parse(content);
+                
+                if (doc.RootElement.TryGetProperty("subsonic-response", out var subsonicResponse) &&
+                    subsonicResponse.TryGetProperty("scanStatus", out var scanStatus))
+                {
+                    return new ScanStatus
+                    {
+                        Scanning = scanStatus.TryGetProperty("scanning", out var scanning) && scanning.GetBoolean(),
+                        Count = scanStatus.TryGetProperty("count", out var count) ? count.GetInt32() : null
+                    };
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting Subsonic scan status");
+        }
+        
+        return null;
+    }
+
+    private async Task WaitForScanToFinishAsync(CancellationToken cancellationToken)
+    {
+        const int pollDelayMilliseconds = 1000;
+        const int maxWaitMilliseconds = 120000;
+
+        var startedWaitingAt = DateTime.UtcNow;
+        var observedRunningScan = false;
+
+        while (DateTime.UtcNow - startedWaitingAt < TimeSpan.FromMilliseconds(maxWaitMilliseconds))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var scanStatus = await GetScanStatusAsync();
+            if (scanStatus?.Scanning == true)
+            {
+                observedRunningScan = true;
+            }
+            else if (observedRunningScan)
+            {
+                return;
+            }
+            else if (scanStatus?.Scanning == false)
+            {
+                return;
+            }
+
+            await Task.Delay(pollDelayMilliseconds, cancellationToken);
+        }
+
+        _logger.LogWarning("Timed out while waiting for library scan to finish");
+    }
+
+    private async Task<SubsonicCredentials?> ResolveAdminCapableCredentialsAsync()
+    {
+        // Check admin rights on first call
+        if (_adminIsAdmin == null)
+        {
+            _adminIsAdmin = await CheckUserIsAdminAsync(_subsonicAdminCredentials);
+        }
+
+        if (_userIsAdmin == null)
+        {
+            _userIsAdmin = await CheckUserIsAdminAsync(_subsonicUserCredentials);
+        }
+
+        if (_subsonicAdminCredentials != null && _adminIsAdmin == true)
+        {
+            return _subsonicAdminCredentials;
+        }
+        else if (_subsonicUserCredentials != null && _userIsAdmin == true)
+        {
+            return _subsonicUserCredentials;
+        }
+        else
+        {
+            return null;
+        }
+    }
+}
+
+/// <summary>
+/// Represents the mapping between an external song and its local file
+/// </summary>
+public class LocalSongMapping
+{
+    public string ExternalProvider { get; set; } = string.Empty;
+    public string ExternalId { get; set; } = string.Empty;
+    public string LocalPath { get; set; } = string.Empty;
+    public string? LocalSubsonicId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Artist { get; set; } = string.Empty;
+    public string Album { get; set; } = string.Empty;
+    public DateTime DownloadedAt { get; set; }
+    
+    /// <summary>
+    /// Quality of the downloaded file (e.g., "FLAC", "MP3_320", "MP3_128")
+    /// Null for legacy downloads before quality tracking was added
+    /// </summary>
+    public string? DownloadedQuality { get; set; }
+}
+>>>>>>> upstream/dev
