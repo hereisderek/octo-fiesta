@@ -57,6 +57,8 @@ if (TidalLoginCommand.IsRequested(args))
 builder.Services.AddControllers();
 builder.Services.AddForkFeatures(builder.Configuration);
 builder.Services.AddHttpClient();
+builder.Services.AddTransient<ClientAddressHandler>();
+builder.Services.ConfigureHttpClientDefaults(client => client.AddHttpMessageHandler<ClientAddressHandler>());
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHttpContextAccessor();
@@ -92,6 +94,13 @@ var subsonicSettings = new SubsonicSettings();
 builder.Configuration.GetSection("Subsonic").Bind(subsonicSettings);
 var enableExternalPlaylists = subsonicSettings.EnableExternalPlaylists;
 
+var trustedProxies = subsonicSettings.TrustedProxies;
+if (!string.IsNullOrWhiteSpace(trustedProxies))
+{
+    builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(
+        options => TrustedProxies.Configure(options, trustedProxies));
+}
+
 // Business services
 // Registered as Singleton to share state (mappings cache, scan debounce, download tracking, rate limiting)
 builder.Services.AddSingleton<ILocalLibraryService, LocalLibraryService>();
@@ -115,11 +124,47 @@ builder.Services.AddHttpClient(LrclibLyricsService.HttpClientName, client =>
         "octo-fiesta (https://github.com/V1ck3s/octo-fiesta)");
 });
 
+<<<<<<< HEAD
 // Register the configured music service(s). MUSIC_SERVICE may list several separated by "|";
 // a provider without credentials is skipped with a warning (unless it is the only one requested).
 var startupWarnings = new List<string>();
 var requested = SubsonicSettings.ParseMusicServices(subsonicSettings.MusicServices, out var unknownServices);
 foreach (var name in unknownServices) startupWarnings.Add($"Unknown MUSIC_SERVICE entry '{name}', skipping it");
+=======
+// MusicBrainz ids for downloaded tracks. Always registered; gated at runtime by MusicBrainzLookup.
+builder.Services.AddSingleton<octo_fiesta.Services.MusicBrainz.MusicBrainzService>();
+builder.Services.AddHttpClient(octo_fiesta.Services.MusicBrainz.MusicBrainzService.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+    // MusicBrainz etiquette: name the app, its version and a contact
+    var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+    client.DefaultRequestHeaders.UserAgent.ParseAdd(
+        $"octo-fiesta/{version} ( https://github.com/V1ck3s/octo-fiesta )");
+});
+
+// Register music service based on configuration
+// IMPORTANT: Primary service MUST be registered LAST because ASP.NET Core DI
+// will use the last registered implementation when injecting IMusicMetadataService/IDownloadService
+if (musicService == MusicService.Qobuz)
+{
+    // If playlists enabled, register Deezer FIRST (secondary provider)
+    if (enableExternalPlaylists)
+    {
+        builder.Services.AddSingleton<IMusicMetadataService, DeezerMetadataService>();
+        builder.Services.AddSingleton<IDownloadService, DeezerDownloadService>();
+        builder.Services.AddSingleton<PlaylistSyncService>();
+    }
+    
+    // Qobuz services (primary) - registered LAST to be injected by default
+    builder.Services.AddSingleton<QobuzBundleService>();
+    builder.Services.AddSingleton<IMusicMetadataService, QobuzMetadataService>();
+    builder.Services.AddSingleton<IDownloadService, QobuzDownloadService>();
+}
+else if (musicService == MusicService.SquidWTF)
+{
+    var squidWtfSource = builder.Configuration.GetValue<string>("SquidWTF:Source") ?? "Qobuz";
+    var isTidalSource = squidWtfSource.Equals("Tidal", StringComparison.OrdinalIgnoreCase);
+>>>>>>> upstream/dev
 
 bool Has(string? v) => !string.IsNullOrWhiteSpace(v);
 string? MissingCredentials(MusicService svc)
@@ -237,6 +282,21 @@ if (enableExternalPlaylists && activeServices.Any(s =>
     builder.Services.AddSingleton<PlaylistSyncService>();
 }
 
+// Every provider's answers are kept a while, the secondary playlist provider's included
+if (subsonicSettings.MetadataCacheMinutes > 0)
+{
+    var cacheDuration = TimeSpan.FromMinutes(subsonicSettings.MetadataCacheMinutes);
+    for (var i = 0; i < builder.Services.Count; i++)
+    {
+        var registration = builder.Services[i];
+        if (registration.ServiceType == typeof(IMusicMetadataService) && registration.ImplementationType is { } provider)
+        {
+            builder.Services[i] = ServiceDescriptor.Singleton<IMusicMetadataService>(sp => new CachedMetadataService(
+                (IMusicMetadataService)ActivatorUtilities.CreateInstance(sp, provider), cacheDuration));
+        }
+    }
+}
+
 // Read by the Deezer services and validator, whichever role Deezer has
 builder.Services.AddSingleton<DeezerAccount>();
 
@@ -279,6 +339,12 @@ var app = builder.Build();
 foreach (var warning in startupWarnings) app.Logger.LogWarning("{Warning}", warning);
 
 // Configure the HTTP request pipeline.
+// The client address behind a trusted reverse proxy is known before anything else runs
+if (!string.IsNullOrWhiteSpace(trustedProxies))
+{
+    app.UseForwardedHeaders();
+}
+
 // Enable request body buffering FIRST to allow multiple reads (for proxy forwarding)
 app.UseRequestBodyBuffering();
 
