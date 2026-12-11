@@ -46,6 +46,7 @@ public class PlaylistSyncService
         ILogger<PlaylistSyncService> logger)
     {
         // Get metadata services (optional - only the active provider(s) will be registered)
+<<<<<<< HEAD
         metadataServices = metadataServices
             .SelectMany(s => s is Composite.CompositeMetadataService c ? c.Providers.Select(p => p.Service) : [s])
             .ToList();
@@ -55,6 +56,13 @@ public class PlaylistSyncService
         _tidalMetadataService = metadataServices.FirstOrDefault(s => s.GetType().Name.Contains("Tidal"));
         _appleMusicMetadataService = metadataServices.FirstOrDefault(s => s.GetType().Name.Contains("AppleMusic"));
         _yandexMetadataService = metadataServices.FirstOrDefault(s => s.GetType().Name.Contains("Yandex"));
+=======
+        _deezerMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Deezer"));
+        _qobuzMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Qobuz"));
+        _squidWTFMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("SquidWTF"));
+        _tidalMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Tidal"));
+        _yandexMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Yandex"));
+>>>>>>> upstream/dev
         
         _downloadServices = downloadServices
             .SelectMany(s => s is Composite.CompositeDownloadService c ? c.Providers.Select(p => p.Service) : [s])
@@ -75,6 +83,9 @@ public class PlaylistSyncService
         // Start background cleanup task for expired cache entries
         _cleanupTask = Task.Run(() => CleanupExpiredCacheEntriesAsync(_cleanupCancellationTokenSource.Token));
     }
+
+    private static string ProviderTypeName(IMusicMetadataService service) =>
+        (service is CachedMetadataService cached ? cached.Inner : service).GetType().Name;
     
     /// <summary>
     /// Gets the metadata service for the specified provider
