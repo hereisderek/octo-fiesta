@@ -16,10 +16,10 @@ public class PlaylistSyncService
 {
     private readonly IMusicMetadataService? _deezerMetadataService;
     private readonly IMusicMetadataService? _qobuzMetadataService;
-    private readonly IMusicMetadataService? _squidWTFMetadataService;
     private readonly IMusicMetadataService? _tidalMetadataService;
     private readonly IMusicMetadataService? _appleMusicMetadataService;
     private readonly IMusicMetadataService? _yandexMetadataService;
+    private readonly IMusicMetadataService? _appleMusicMetadataService;
     private readonly IEnumerable<IDownloadService> _downloadServices;
     private readonly IConfiguration _configuration;
     private readonly SubsonicSettings _subsonicSettings;
@@ -46,6 +46,7 @@ public class PlaylistSyncService
         ILogger<PlaylistSyncService> logger)
     {
         // Get metadata services (optional - only the active provider(s) will be registered)
+<<<<<<< HEAD
         metadataServices = metadataServices
             .SelectMany(s => s is Composite.CompositeMetadataService c ? c.Providers.Select(p => p.Service) : [s])
             .ToList();
@@ -55,6 +56,13 @@ public class PlaylistSyncService
         _tidalMetadataService = metadataServices.FirstOrDefault(s => s.GetType().Name.Contains("Tidal"));
         _appleMusicMetadataService = metadataServices.FirstOrDefault(s => s.GetType().Name.Contains("AppleMusic"));
         _yandexMetadataService = metadataServices.FirstOrDefault(s => s.GetType().Name.Contains("Yandex"));
+=======
+        _deezerMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Deezer"));
+        _qobuzMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Qobuz"));
+        _tidalMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Tidal"));
+        _yandexMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("Yandex"));
+        _appleMusicMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("AppleMusic"));
+>>>>>>> upstream/dev
         
         _downloadServices = downloadServices
             .SelectMany(s => s is Composite.CompositeDownloadService c ? c.Providers.Select(p => p.Service) : [s])
@@ -75,6 +83,9 @@ public class PlaylistSyncService
         // Start background cleanup task for expired cache entries
         _cleanupTask = Task.Run(() => CleanupExpiredCacheEntriesAsync(_cleanupCancellationTokenSource.Token));
     }
+
+    private static string ProviderTypeName(IMusicMetadataService service) =>
+        (service is CachedMetadataService cached ? cached.Inner : service).GetType().Name;
     
     /// <summary>
     /// Gets the metadata service for the specified provider
@@ -85,10 +96,10 @@ public class PlaylistSyncService
         {
             "deezer" when _deezerMetadataService != null => _deezerMetadataService,
             "qobuz" when _qobuzMetadataService != null => _qobuzMetadataService,
-            "squidwtf" when _squidWTFMetadataService != null => _squidWTFMetadataService,
             "tidal" when _tidalMetadataService != null => _tidalMetadataService,
             "applemusic" when _appleMusicMetadataService != null => _appleMusicMetadataService,
             "yandex" when _yandexMetadataService != null => _yandexMetadataService,
+            "applemusic" when _appleMusicMetadataService != null => _appleMusicMetadataService,
             _ => null
         };
     }

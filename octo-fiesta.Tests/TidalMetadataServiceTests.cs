@@ -36,8 +36,7 @@ public class TidalMetadataServiceTests : IDisposable
         handler.Respond("oauth2/token", TidalTestFactory.TokenResponse);
 
         return new TidalMetadataService(
-            TidalTestFactory.HttpClientFactory(handler),
-            TidalTestFactory.AuthService(handler, _storePath),
+            TidalTestFactory.OfficialApi(handler, _storePath),
             Options.Create(subsonicSettings ?? new SubsonicSettings()),
             Mock.Of<ILogger<TidalMetadataService>>());
     }
@@ -277,7 +276,7 @@ public class TidalMetadataServiceTests : IDisposable
 
         var playlist = await CreateService(handler).GetPlaylistAsync("tidal", "uuid-1");
 
-        Assert.Equal("pl-tidal-uuid-1", playlist!.Id);
+        Assert.Equal("ext-tidal-playlist-uuid-1", playlist!.Id);
         Assert.Equal("Chill", playlist.Name);
         Assert.Equal("TIDAL", playlist.CuratorName);
         Assert.Equal(42, playlist.TrackCount);
@@ -311,7 +310,7 @@ public class TidalMetadataServiceTests : IDisposable
 
         var playlist = Assert.Single(await CreateService(handler).SearchPlaylistsAsync("chill"));
 
-        Assert.Equal("pl-tidal-0dfc3b10-fbdb-4419-bf54-11b90051fa6c", playlist.Id);
+        Assert.Equal("ext-tidal-playlist-0dfc3b10-fbdb-4419-bf54-11b90051fa6c", playlist.Id);
         Assert.Equal("Chill Pop", playlist.Name);
         Assert.Equal(50, playlist.TrackCount);
         Assert.Equal(new DateTime(2019, 12, 12, 0, 0, 0, DateTimeKind.Utc), playlist.CreatedDate);

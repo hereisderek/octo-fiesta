@@ -18,6 +18,22 @@ public enum DownloadMode
 }
 
 /// <summary>
+/// What starring an external song or album does
+/// </summary>
+public enum StarMode
+{
+    /// <summary>
+    /// Download it to the library (default behavior)
+    /// </summary>
+    Download,
+
+    /// <summary>
+    /// Download it, then add it to the Subsonic server's favorites once it is in the library
+    /// </summary>
+    DownloadAndFavorite
+}
+
+/// <summary>
 /// Explicit content filter mode
 /// </summary>
 public enum ExplicitFilter
@@ -92,12 +108,6 @@ public enum MusicService
     Qobuz,
     
     /// <summary>
-    /// SquidWTF music service (supports Qobuz and Tidal backends)
-    /// DEPRECATED: upstream squid.wtf music services are down; may be removed in a future release
-    /// </summary>
-    SquidWTF,
-
-    /// <summary>
     /// Yandex music service
     /// </summary>
     Yandex,
@@ -108,6 +118,7 @@ public enum MusicService
     Tidal,
 
     /// <summary>
+<<<<<<< HEAD
     /// Apple Music through an alacarte instance (see AppleMusicSettings)
     /// </summary>
     AppleMusic,
@@ -116,6 +127,11 @@ public enum MusicService
     /// GD Studio aggregator API (netease, joox, bilibili, ...)
     /// </summary>
     GDStudio
+=======
+    /// Apple Music, through an alacarte instance
+    /// </summary>
+    AppleMusic
+>>>>>>> upstream/dev
 }
 
 public partial class SubsonicSettings
@@ -154,6 +170,14 @@ public partial class SubsonicSettings
     /// Values: "Track" (download only played track), "Album" (download full album when playing a track)
     /// </summary>
     public DownloadMode DownloadMode { get; set; } = DownloadMode.Track;
+
+    /// <summary>
+    /// What starring an external song or album does (default: Download)
+    /// Environment variable: STAR_MODE
+    /// Values: "Download" (download it), "DownloadAndFavorite" (download it, then star it on the
+    /// Subsonic server once it is in the library)
+    /// </summary>
+    public StarMode StarMode { get; set; } = StarMode.Download;
     
     /// <summary>
     /// Defines how many downloads can concurrently run (default: 1, max: 5).
@@ -163,6 +187,21 @@ public partial class SubsonicSettings
     public int MaxConcurrentDownloads { get; set; } = 1;
 
     public const int MaxConcurrentDownloadsLimit = 5;
+
+    /// <summary>
+    /// Seconds to wait between two background downloads, such as the rest of an album, a quality
+    /// upgrade, a starred album or a playlist (default: 0, no pause). The track being played
+    /// never waits for it.
+    /// Environment variable: BACKGROUND_DOWNLOAD_PAUSE
+    /// </summary>
+    public int BackgroundDownloadPause { get; set; }
+
+    /// <summary>
+    /// Most background downloads started in an hour (default: 0, no limit). The track being
+    /// played is not counted and never waits for it.
+    /// Environment variable: BACKGROUND_DOWNLOADS_PER_HOUR
+    /// </summary>
+    public int BackgroundDownloadsPerHour { get; set; }
 
     /// <summary>
     /// Size of the covers served for external albums and songs (default: Display)
@@ -175,9 +214,13 @@ public partial class SubsonicSettings
     /// <summary>
     /// Music service(s) to use (default: Deezer)
     /// Environment variable: MUSIC_SERVICE
+<<<<<<< HEAD
     /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "GDStudio", "AppleMusic", "SquidWTF" (deprecated).
     /// Several can be combined with "," (e.g. "Deezer,Qobuz"): searches are merged and
     /// providers without valid credentials are skipped with a warning.
+=======
+    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "AppleMusic"
+>>>>>>> upstream/dev
     /// </summary>
     [Microsoft.Extensions.Configuration.ConfigurationKeyName("MusicService")]
     public string MusicServices { get; set; } = MusicService.Deezer.ToString();
@@ -283,4 +326,44 @@ public partial class SubsonicSettings
     /// automation, avoiding costly full library scans (e.g. Plex via Plexsonic).
     /// </summary>
     public bool DisableLibraryScan { get; set; } = false;
+<<<<<<< HEAD
 }
+=======
+
+    /// <summary>
+    /// Reverse proxies allowed to give the client address through X-Forwarded-For,
+    /// as IP addresses or CIDR ranges separated by commas (default: none)
+    /// Environment variable: TRUSTED_PROXIES
+    /// </summary>
+    public string? TrustedProxies { get; set; }
+
+    /// <summary>
+    /// Only Subsonic admins see and download music from the streaming provider, other users
+    /// get their library as if octo-fiesta were not there (default: false)
+    /// Environment variable: EXTERNAL_ADMINS_ONLY
+    /// </summary>
+    public bool ExternalAdminsOnly { get; set; } = false;
+
+    /// <summary>
+    /// Use a recording the library already holds on another album instead of downloading it
+    /// again (default: true). Disabled, every album is downloaded in full, duplicates included.
+    /// Environment variable: REUSE_LIBRARY_TRACKS
+    /// </summary>
+    public bool ReuseLibraryTracks { get; set; } = true;
+
+    /// <summary>
+    /// Minutes the provider's answers (searches, songs, albums, artists, playlists) are kept in
+    /// memory before being asked again (default: 10). 0 asks the provider every time.
+    /// Environment variable: METADATA_CACHE_MINUTES
+    /// </summary>
+    public int MetadataCacheMinutes { get; set; } = 10;
+
+    /// <summary>
+    /// Look up each downloaded track on MusicBrainz and write its recording and release ids
+    /// in the tags (default: false). MusicBrainz allows one request per second, so each track
+    /// takes about a second longer to be written.
+    /// Environment variable: MUSICBRAINZ_LOOKUP
+    /// </summary>
+    public bool MusicBrainzLookup { get; set; } = false;
+}
+>>>>>>> upstream/dev
