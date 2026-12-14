@@ -95,4 +95,29 @@ public interface IMusicMetadataService
     /// has none or does not support barcode lookups.
     /// </summary>
     Task<Album?> GetAlbumByBarcodeAsync(string barcode) => Task.FromResult<Album?>(null);
+
+    /// <summary>
+    /// Gets the playlist a link to the provider's site points to, or null when the link is not
+    /// one of the provider's playlist links or the provider does not support them.
+    /// </summary>
+    Task<ExternalPlaylist?> GetPlaylistByUrlAsync(Uri link) => Task.FromResult<ExternalPlaylist?>(null);
+
+    /// <summary>
+    /// Artists the provider finds similar to an artist, or an empty list when it has none.
+    /// </summary>
+    Task<List<Artist>> GetSimilarArtistsAsync(string externalProvider, string externalId, int limit)
+        => Task.FromResult(new List<Artist>());
+
+    /// <summary>
+    /// The provider's radio started from a song, in the provider's order, or an empty list when
+    /// it has none. Some providers open it with the song itself and some do not.
+    /// </summary>
+    Task<List<Song>> GetSongRadioAsync(string externalProvider, string externalId, int limit)
+        => Task.FromResult(new List<Song>());
+
+    /// <summary>
+    /// The provider's radio started from an artist, or an empty list when it has none.
+    /// </summary>
+    Task<List<Song>> GetArtistRadioAsync(string externalProvider, string externalId, int limit)
+        => Task.FromResult(new List<Song>());
 }

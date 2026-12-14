@@ -5,6 +5,7 @@ using octo_fiesta.Models.Download;
 using octo_fiesta.Models.Search;
 using octo_fiesta.Models.Subsonic;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 
 namespace octo_fiesta.Services.Deezer;
@@ -17,6 +18,8 @@ public class DeezerMetadataService : IMusicMetadataService
     private readonly HttpClient _httpClient;
     private readonly SubsonicSettings _settings;
     private const string BaseUrl = "https://api.deezer.com";
+    private const string GatewayUrl = "https://www.deezer.com/ajax/gw-light.php";
+    private const string CoverCdn = "https://cdn-images.dzcdn.net/images/cover";
 
     private readonly string? _quality;
     private readonly DeezerAccount? _account;
@@ -238,6 +241,36 @@ public class DeezerMetadataService : IMusicMetadataService
         return song;
     }
 
+    // www.deezer.com/fr/playlist/908622995, the language part being optional
+    private static readonly Regex PlaylistPath = new(@"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?playlist/(\d+)/?$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public async Task<ExternalPlaylist?> GetPlaylistByUrlAsync(Uri link)
+    {
+        // The app shares link.deezer.com/s/... links, which redirect to the playlist page
+        if (link.Host.Equals("link.deezer.com", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                using var response = await _httpClient.GetAsync(link, HttpCompletionOption.ResponseHeadersRead);
+                link = response.RequestMessage?.RequestUri ?? link;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                return null;
+            }
+        }
+
+        if (!link.Host.Equals("deezer.com", StringComparison.OrdinalIgnoreCase)
+            && !link.Host.Equals("www.deezer.com", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var match = PlaylistPath.Match(link.AbsolutePath);
+        return match.Success ? await GetPlaylistAsync("deezer", match.Groups[1].Value) : null;
+    }
+
     public async Task<Album?> GetAlbumByBarcodeAsync(string barcode)
     {
         // Deezer resolves "upc:<code>" to the album carrying that barcode
@@ -263,6 +296,7 @@ public class DeezerMetadataService : IMusicMetadataService
         if (albumElement.TryGetProperty("error", out _)) return null;
         
         var album = ParseDeezerAlbum(albumElement);
+        var barcode = albumElement.TryGetProperty("upc", out var upcEl) ? upcEl.GetString() : null;
 
         // Deezer /album/{id} embeds only the first 25 tracks in tracks.data.
         // Use the tracklist endpoint and follow pagination to load all tracks.
@@ -298,6 +332,7 @@ public class DeezerMetadataService : IMusicMetadataService
                         song.TotalTracks ??= album.SongCount;
                         song.CoverArtUrl ??= album.CoverArtUrl;
                         song.CoverArtUrlLarge ??= album.CoverArtUrlLarge;
+                        song.Barcode ??= barcode;
 
                         if (ShouldIncludeSong(song))
                         {
@@ -366,23 +401,159 @@ public class DeezerMetadataService : IMusicMetadataService
     public async Task<List<Album>> GetArtistAlbumsAsync(string externalProvider, string externalId)
     {
         if (externalProvider != "deezer") return new List<Album>();
-        
-        var url = $"{BaseUrl}/artist/{externalId}/albums";
-        var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, url);
-        if (json == null) return new List<Album>();
 
-        var result = JsonDocument.Parse(json);
-        
+        // Deezer returns 25 albums per page by default: ask for more and follow "next"
+        // so big discographies are complete.
         var albums = new List<Album>();
-        if (result.RootElement.TryGetProperty("data", out var data))
+        string? url = $"{BaseUrl}/artist/{externalId}/albums?limit=500";
+        for (var page = 0; page < 10 && !string.IsNullOrWhiteSpace(url); page++)
         {
-            foreach (var album in data.EnumerateArray())
+            var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, url);
+            if (json == null) break;
+
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("data", out var data))
             {
-                albums.Add(ParseDeezerAlbum(album));
+                foreach (var album in data.EnumerateArray())
+                {
+                    albums.Add(ParseDeezerAlbum(album));
+                }
             }
+            url = doc.RootElement.TryGetProperty("next", out var next) && next.ValueKind == JsonValueKind.String
+                ? next.GetString()
+                : null;
         }
-        
+
         return albums;
+    }
+
+    public async Task<List<Artist>> GetSimilarArtistsAsync(string externalProvider, string externalId, int limit)
+    {
+        if (externalProvider != "deezer") return new List<Artist>();
+
+        var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, $"{BaseUrl}/artist/{externalId}/related?limit={limit}");
+        if (json == null) return new List<Artist>();
+
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array
+            ? data.EnumerateArray().Select(ParseDeezerArtist).Take(limit).ToList()
+            : new List<Artist>();
+    }
+
+    /// <summary>
+    /// The track mix the Deezer app offers on a track. Only its private API serves it, which
+    /// answers a visitor without an account.
+    /// </summary>
+    public async Task<List<Song>> GetSongRadioAsync(string externalProvider, string externalId, int limit)
+    {
+        if (externalProvider != "deezer") return new List<Song>();
+
+        try
+        {
+            using var session = new HttpRequestMessage(HttpMethod.Get,
+                $"{GatewayUrl}?method=deezer.getUserData&input=3&api_version=1.0&api_token=");
+            using var sessionResponse = await _httpClient.SendAsync(session);
+            using var user = JsonDocument.Parse(await sessionResponse.Content.ReadAsStringAsync());
+            var token = user.RootElement.GetProperty("results").GetProperty("checkForm").GetString();
+            var sid = sessionResponse.Headers.TryGetValues("Set-Cookie", out var cookies)
+                ? cookies.Select(c => c.Split(';')[0]).FirstOrDefault(c => c.StartsWith("sid=", StringComparison.Ordinal))
+                : null;
+
+            using var request = new HttpRequestMessage(HttpMethod.Post,
+                $"{GatewayUrl}?method=song.getSearchTrackMix&input=3&api_version=1.0&api_token={token}")
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { sng_id = externalId, start_with_input_track = "false" }))
+            };
+            if (sid != null)
+            {
+                request.Headers.Add("Cookie", sid);
+            }
+
+            using var response = await _httpClient.SendAsync(request);
+            using var mix = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (!mix.RootElement.TryGetProperty("results", out var results)
+                || !results.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+            {
+                return new List<Song>();
+            }
+
+            return data.EnumerateArray()
+                .Select(ParseGatewayTrack)
+                .Where(ShouldIncludeSong)
+                .Take(limit)
+                .ToList();
+        }
+        catch (Exception)
+        {
+            return new List<Song>();
+        }
+    }
+
+    public async Task<List<Song>> GetArtistRadioAsync(string externalProvider, string externalId, int limit)
+    {
+        if (externalProvider != "deezer") return new List<Song>();
+
+        var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, $"{BaseUrl}/artist/{externalId}/radio?limit={limit}");
+        if (json == null) return new List<Song>();
+
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array
+            ? data.EnumerateArray().Select(t => ParseDeezerTrack(t)).Where(ShouldIncludeSong).Take(limit).ToList()
+            : new List<Song>();
+    }
+
+    /// <summary>
+    /// A track as the private API gives it, with upper case fields and numbers as strings.
+    /// </summary>
+    private Song ParseGatewayTrack(JsonElement track)
+    {
+        string? Text(JsonElement element, string name) =>
+            element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        int? Number(string name) => int.TryParse(Text(track, name), out var value) ? value : null;
+
+        var title = Text(track, "SNG_TITLE") ?? "";
+        var version = Text(track, "VERSION");
+        var artistId = Text(track, "ART_ID");
+        var albumId = Text(track, "ALB_ID");
+        var picture = Text(track, "ALB_PICTURE");
+        int? explicitLyrics = track.TryGetProperty("EXPLICIT_TRACK_CONTENT", out var content)
+            && content.TryGetProperty("EXPLICIT_LYRICS_STATUS", out var status) && status.ValueKind == JsonValueKind.Number
+                ? status.GetInt32()
+                : null;
+        var artists = track.TryGetProperty("ARTISTS", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray()
+                .Where(a => Text(a, "ART_ID") != null)
+                .Select(a => new Artist
+                {
+                    Id = $"ext-deezer-artist-{Text(a, "ART_ID")}",
+                    Name = Text(a, "ART_NAME") ?? "",
+                    IsLocal = false,
+                    ExternalProvider = "deezer",
+                    ExternalId = Text(a, "ART_ID")
+                })
+                .ToList()
+            : new List<Artist>();
+
+        return new Song
+        {
+            Title = string.IsNullOrEmpty(version) ? title : $"{title} {version}",
+            Artist = Text(track, "ART_NAME") ?? "",
+            Artists = artists,
+            ArtistId = artistId == null ? null : $"ext-deezer-artist-{artistId}",
+            Album = Text(track, "ALB_TITLE") ?? "",
+            AlbumId = albumId == null ? null : $"ext-deezer-album-{albumId}",
+            Isrc = Text(track, "ISRC"),
+            Duration = Number("DURATION"),
+            Track = Number("TRACK_NUMBER"),
+            DiscNumber = Number("DISK_NUMBER"),
+            CoverArtUrl = picture == null ? null : $"{CoverCdn}/{picture}/500x500-000000-80-0-0.jpg",
+            CoverArtUrlLarge = picture == null ? null : $"{CoverCdn}/{picture}/1000x1000-000000-80-0-0.jpg",
+            IsLocal = false,
+            ExternalProvider = "deezer",
+            ExternalId = Text(track, "SNG_ID"),
+            ExpectedFormat = ExpectedFormat,
+            ExplicitContentLyrics = explicitLyrics
+        };
     }
 
     private Song ParseDeezerTrack(JsonElement track, int? fallbackTrackNumber = null, string? albumArtist = null)
@@ -411,6 +582,8 @@ public class DeezerMetadataService : IMusicMetadataService
         {
             Title = track.GetProperty("title").GetString() ?? "",
             Artist = mainArtist,
+            // Album track lists carry the ISRC too
+            Isrc = track.TryGetProperty("isrc", out var isrc) ? isrc.GetString() : null,
             Artists = track.TryGetProperty("artist", out var artistForList)
                 ? new List<Artist> { ParseDeezerArtist(artistForList) }
                 : new List<Artist>(),
@@ -619,6 +792,10 @@ public class DeezerMetadataService : IMusicMetadataService
             ReleaseType = album.TryGetProperty("record_type", out var recordType) 
                 ? recordType.GetString() 
                 : null,
+            IsExplicit = album.TryGetProperty("explicit_lyrics", out var explicitLyrics) &&
+                         explicitLyrics.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? explicitLyrics.GetBoolean()
+                : null,
             IsLocal = false,
             ExternalProvider = "deezer",
             ExternalId = externalId
@@ -647,11 +824,20 @@ public class DeezerMetadataService : IMusicMetadataService
         };
     }
 
+    /// <summary>
+    /// How many playlists to ask Deezer for before ranking. Its public search puts
+    /// any user's playlist with an exact title first, so Deezer's own editorial
+    /// playlists ("Christmas Hits" by "Laeti - Deezer Pop Editor") typically sit
+    /// around rank 20 and would never make the cut of a small limit.
+    /// </summary>
+    private const int PlaylistSearchPool = 50;
+
     public async Task<List<ExternalPlaylist>> SearchPlaylistsAsync(string query, int limit = 20)
     {
         try
         {
-            var url = $"{BaseUrl}/search/playlist?q={Uri.EscapeDataString(query)}&limit={limit}";
+            var pool = Math.Max(limit, PlaylistSearchPool);
+            var url = $"{BaseUrl}/search/playlist?q={Uri.EscapeDataString(query)}&limit={pool}";
             var json = await DeezerPublicApi.GetJsonWithRetryAsync(_httpClient, url);
             if (json == null) return new List<ExternalPlaylist>();
 
@@ -665,8 +851,12 @@ public class DeezerMetadataService : IMusicMetadataService
                     playlists.Add(ParseDeezerPlaylist(playlist));
                 }
             }
-            
-            return playlists;
+
+            // Editorial playlists first; OrderBy is stable, so Deezer's own order holds within each group.
+            return playlists
+                .OrderBy(p => IsDeezerEditorial(p.CuratorName) ? 0 : 1)
+                .Take(limit)
+                .ToList();
         }
         catch
         {
@@ -789,6 +979,15 @@ public class DeezerMetadataService : IMusicMetadataService
             return new List<Song>();
         }
     }
+
+    /// <summary>
+    /// Deezer's editorial playlists are curated by staff accounts named like
+    /// "Laeti - Deezer Pop Editor" or "Rudy - Deezer Moods Editor".
+    /// </summary>
+    internal static bool IsDeezerEditorial(string? curatorName)
+        => !string.IsNullOrEmpty(curatorName)
+           && curatorName.Contains("deezer", StringComparison.OrdinalIgnoreCase)
+           && curatorName.Contains("editor", StringComparison.OrdinalIgnoreCase);
 
     private ExternalPlaylist ParseDeezerPlaylist(JsonElement playlist)
     {

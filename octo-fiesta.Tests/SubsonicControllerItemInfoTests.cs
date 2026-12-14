@@ -18,7 +18,7 @@ namespace octo_fiesta.Tests;
 
 public class SubsonicControllerItemInfoTests
 {
-    private static SubsonicController CreateController(
+    internal static SubsonicController CreateController(
         Mock<ILocalLibraryService> localLibraryServiceMock,
         Mock<IMusicMetadataService> metadataServiceMock,
         string query,
@@ -79,7 +79,7 @@ public class SubsonicControllerItemInfoTests
         return controller;
     }
 
-    private static Mock<ILocalLibraryService> LibraryMock(bool isExternal, string type)
+    internal static Mock<ILocalLibraryService> LibraryMock(bool isExternal, string type)
     {
         var mock = new Mock<ILocalLibraryService>();
         mock.Setup(x => x.ParseExternalId(It.IsAny<string>()))
@@ -105,7 +105,9 @@ public class SubsonicControllerItemInfoTests
     [Fact]
     public async Task GetArtistInfo2_ExternalArtist_Xml_ReturnsEmptyInfoElement()
     {
-        var controller = CreateController(LibraryMock(true, "artist"), new Mock<IMusicMetadataService>(),
+        var metadata = new Mock<IMusicMetadataService>();
+        metadata.Setup(m => m.GetSimilarArtistsAsync("qobuz", "123", 20)).ReturnsAsync(new List<octo_fiesta.Models.Domain.Artist>());
+        var controller = CreateController(LibraryMock(true, "artist"), metadata,
             "?id=ext-qobuz-artist-123", out var capturedProxyUrls);
 
         var result = await controller.GetArtistInfo2();

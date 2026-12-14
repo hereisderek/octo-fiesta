@@ -16,16 +16,22 @@ services:
       - Library__MappingsPath=${MAPPINGS_PATH:-}
       
       # ===== SUBSONIC SETTINGS =====
-      # Navidrome/Subsonic server URL
+      # Navidrome/Subsonic server URL. Inside the container, localhost is octo-fiesta itself, so
+      # use the Navidrome container name on a shared network (http://navidrome:4533) or the host IP
       - Subsonic__Url=${SUBSONIC_URL:-http://localhost:4533}
       # Admin username to perform actions on navidrome server that require admin permissions (optional)
       - Subsonic__AdminUsername=${SUBSONIC_ADMIN_USERNAME:-}
       # Admin Password to perform actions on navidrome server that require admin permissions (optional)
       - Subsonic__AdminPassword=${SUBSONIC_ADMIN_PASSWORD:-}
+<<<<<<< HEAD
       # Music service to use: Deezer, Qobuz, Tidal, Yandex, GDStudio, AppleMusic, or SquidWTF (deprecated) (default: Deezer)
       # Several can be combined with "," (e.g. Deezer,Qobuz): searches are merged, and services
       # without credentials are skipped with a warning.
       - Subsonic__MusicService=${MUSIC_SERVICE:-Deezer}
+=======
+      # Music service to use: Deezer, Qobuz, Tidal, Yandex, AppleMusic or YouTubeMusic (default: YouTubeMusic)
+      - Subsonic__MusicService=${MUSIC_SERVICE:-YouTubeMusic}
+>>>>>>> upstream/dev
       # Storage mode: Permanent (saved to library), Cache (temporary, auto-cleanup)
       - Subsonic__StorageMode=${STORAGE_MODE:-Permanent}
       # Cache duration in hours when StorageMode=Cache (default: 1)
@@ -38,8 +44,15 @@ services:
       - Subsonic__ExplicitFilter=${EXPLICIT_FILTER:-All}
       # Download mode: Track (only requested track), Album (full album when playing a track)
       - Subsonic__DownloadMode=${DOWNLOAD_MODE:-Track}
+      # Starring an external song or album: Download (download it) or DownloadAndFavorite
+      # (download it, then add it to the Subsonic server's favorites) (default: Download)
+      - Subsonic__StarMode=${STAR_MODE:-Download}
       # Maximum number of downloads running at the same time (default: 1, max: 5)
       - Subsonic__MaxConcurrentDownloads=${MAX_CONCURRENT_DOWNLOADS:-1}
+      # Seconds between two background downloads, 0 for no pause (default: 0)
+      - Subsonic__BackgroundDownloadPause=${BACKGROUND_DOWNLOAD_PAUSE:-0}
+      # Most background downloads started in an hour, 0 for no limit (default: 0)
+      - Subsonic__BackgroundDownloadsPerHour=${BACKGROUND_DOWNLOADS_PER_HOUR:-0}
       # Cover size for external content: Display (500-640 px) or Large (largest available) (default: Display)
       - Subsonic__CoverArtSize=${COVER_ART_SIZE:-Display}
       # Auto upgrade quality: re-download tracks when higher quality is available (default: false)
@@ -53,6 +66,20 @@ services:
       # Disable triggering a library scan after a download completes (default: false)
       # Useful if your Subsonic server or an external automation already picks up new files
       - Subsonic__DisableLibraryScan=${DISABLE_LIBRARY_SCAN:-false}
+      # Reverse proxies allowed to give the client address through X-Forwarded-For (default: none)
+      - Subsonic__TrustedProxies=${TRUSTED_PROXIES:-}
+      # Only Subsonic admins see and download music from the streaming provider (default: false)
+      - Subsonic__ExternalAdminsOnly=${EXTERNAL_ADMINS_ONLY:-false}
+      # Use a track the library already holds on another album instead of downloading it again (default: true)
+      - Subsonic__ReuseLibraryTracks=${REUSE_LIBRARY_TRACKS:-true}
+      # Minutes the provider's answers are kept in memory, 0 to ask it every time (default: 10)
+      - Subsonic__MetadataCacheMinutes=${METADATA_CACHE_MINUTES:-10}
+      # Write MusicBrainz ids in the tags of downloaded tracks, and the ISRC of tracks without one (default: false)
+      - Subsonic__MusicBrainzLookup=${MUSICBRAINZ_LOOKUP:-false}
+      # Add the provider's radio to instant mixes and radios started from the library (default: true)
+      - Subsonic__ExternalSimilarSongs=${EXTERNAL_SIMILAR_SONGS:-true}
+      # Add the provider's similar artists to artist pages (default: true)
+      - Subsonic__ExternalSimilarArtists=${EXTERNAL_SIMILAR_ARTISTS:-true}
       # Folder template for organizing downloaded files (default: {artist}/{album}/{track} - {title})
       # Available placeholders: {artistLetter}, {artist}, {album}, {title}, {track}, {disc}, {year}, {genre}, {quality}
       - Subsonic__FolderTemplate=${FOLDER_TEMPLATE}
@@ -85,13 +112,20 @@ services:
       - Qobuz__UserId=${QOBUZ_USER_ID:-}
       # Preferred audio quality: FLAC, FLAC_24_HIGH, FLAC_24_LOW, FLAC_16, MP3_320 (optional)
       - Qobuz__Quality=${QOBUZ_QUALITY:-}
+<<<<<<< HEAD
       # Qobuz App ID / App Secret (optional)
       # When BOTH are set, bundle.js scraping is skipped and these values are used directly.
+=======
+      # App ID and secret (optional), needed when the token comes from another Qobuz app
+>>>>>>> upstream/dev
       - Qobuz__AppId=${QOBUZ_APP_ID:-}
       - Qobuz__AppSecret=${QOBUZ_APP_SECRET:-}
       - Qobuz__DownloadPath=${QOBUZ_DOWNLOAD_PATH:-}
       
       # ===== TIDAL SETTINGS =====
+      # Address of a self-hosted hifi-api instance (optional). When set, the instance holds the
+      # Tidal accounts, so no login is needed and the token settings below are ignored.
+      - Tidal__HifiApiUrl=${TIDAL_HIFI_API_URL:-}
       # Tokens come from the OAuth login: docker compose run --rm octo-fiesta --tidal-login
       # Path of the token store. Keep it on a mounted volume so tokens survive a recreate.
       - Tidal__TokenStore=${TIDAL_TOKEN_STORE:-/config/tidal-tokens.json}
@@ -110,27 +144,6 @@ services:
       - Tidal__UserId=${TIDAL_USER_ID:-}
       - Tidal__CountryCode=${TIDAL_COUNTRY_CODE:-}
       - Tidal__DownloadPath=${TIDAL_DOWNLOAD_PATH:-}
-
-      # ===== SQUIDWTF SETTINGS =====
-      # DEPRECATED: upstream squid.wtf music services are down; kept for self-hosted Tidal instances
-      # Backend source: Qobuz or Tidal (default: Qobuz)
-      - SquidWTF__Source=${SQUIDWTF_SOURCE:-Qobuz}
-      # Preferred audio quality (optional)
-      # Qobuz: 27 (FLAC 24-bit/192kHz), 7 (FLAC 24-bit/96kHz), 6 (FLAC 16-bit/44kHz), 5 (MP3 320kbps)
-      # Tidal: HI_RES_LOSSLESS (FLAC 24-bit/192kHz), LOSSLESS (FLAC 16-bit/44kHz), HIGH (AAC 320kbps), LOW (AAC 96kbps)
-      - SquidWTF__Quality=${SQUIDWTF_QUALITY:-}
-      # Instance timeout in seconds for Tidal backend (default: 5)
-      # Switches to next instance if current one doesn't respond in time
-      - SquidWTF__InstanceTimeoutSeconds=${SQUIDWTF_INSTANCE_TIMEOUT:-5}
-      # Force a specific Tidal API instance (e.g. a self-hosted hifi-api). When set,
-      # the remote instances.json is NOT fetched — only this URL is used.
-      # For multiple custom instances, use SquidWTF__Instances__0, __1, ... directly
-      # instead of this variable.
-      - SquidWTF__Instances__0=${SQUIDWTF_INSTANCE:-}
-      # Override URL of the remote instances.json (ignored if SQUIDWTF_INSTANCE is set).
-      # Defaults to https://tidal-uptime.geeked.wtf/ if empty.
-      - SquidWTF__InstancesUrl=${SQUIDWTF_INSTANCES_URL:-}
-      - SquidWTF__DownloadPath=${SQUIDWTF_DOWNLOAD_PATH:-}
 
       # ===== YANDEX MUSIC SETTINGS =====
       # OAuth token for API access.
@@ -178,10 +191,27 @@ services:
       # Works for any provider: <Provider>__DownloadPath (Deezer, Qobuz, Tidal, Yandex, GDStudio, SquidWTF, AppleMusic)
       # - AppleMusic__DownloadPath=/music
       - Yandex__DownloadPath=${YANDEX_DOWNLOAD_PATH:-}
+
+      # ===== APPLE MUSIC SETTINGS =====
+      # Apple Music goes through an alacarte instance (https://github.com/norifm/alacarte),
+      # which holds the Apple Music account. Turn on its octo-fiesta integration in
+      # Settings → Integrations, which shows the token.
+      - AppleMusic__AlacarteUrl=${APPLE_MUSIC_ALACARTE_URL:-}
+      - AppleMusic__ApiToken=${APPLE_MUSIC_API_TOKEN:-}
+      # alacarte's music folder inside this container, needs the matching volume below.
+      # Each download moves from there into octo-fiesta's library.
+      - AppleMusic__AlacarteMusicPath=${APPLE_MUSIC_ALACARTE_MUSIC_PATH:-}
+      - AppleMusic__DownloadPath=${APPLE_MUSIC_DOWNLOAD_PATH:-}
+
+      # ===== YOUTUBE MUSIC SETTINGS =====
+      # YouTube Music needs no account, songs are saved in AAC at 128 kbps
+      - YouTubeMusic__DownloadPath=${YOUTUBE_MUSIC_DOWNLOAD_PATH:-}
     volumes:
       - ${DOWNLOAD_PATH:-./downloads}:/app/downloads
       # Host folder backing a per-provider download path, one per provider you redirect.
       # The container side must match the value of that provider's DownloadPath variable.
       # - ./downloads-deezer:/music/deezer
+      # alacarte's music folder, only needed when MUSIC_SERVICE=AppleMusic
+      # - ./alacarte/music:/alacarte-music
       # Holds the Tidal token store, only needed when MUSIC_SERVICE=Tidal
       - ${CONFIG_PATH:-./config}:/config

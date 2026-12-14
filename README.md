@@ -1,4 +1,26 @@
-# Octo-Fiesta
+<p align="center">
+  <img src="assets/logo.svg" alt="Octo-Fiesta logo" width="140">
+</p>
+
+<h1 align="center">Octo-Fiesta</h1>
+
+<p align="center">
+  Your Subsonic library, with a whole streaming catalog behind it.
+</p>
+
+<p align="center">
+  <a href="https://github.com/V1ck3s/octo-fiesta/releases/latest"><img src="https://img.shields.io/github/v/release/V1ck3s/octo-fiesta" alt="Latest release"></a>
+  <a href="https://github.com/V1ck3s/octo-fiesta/actions/workflows/ci.yml"><img src="https://github.com/V1ck3s/octo-fiesta/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
+  <a href="https://github.com/V1ck3s/octo-fiesta/pkgs/container/octo-fiesta"><img src="https://img.shields.io/badge/docker-ghcr.io-2496ED?logo=docker&amp;logoColor=white" alt="Docker image"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License GPL-3.0"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="https://github.com/V1ck3s/octo-fiesta/wiki/Configuration">Configuration</a> ·
+  <a href="https://github.com/V1ck3s/octo-fiesta/wiki/Compatible-Clients">Compatible Clients</a> ·
+  <a href="https://github.com/V1ck3s/octo-fiesta/wiki">Wiki</a>
+</p>
 
 A Subsonic API proxy server that transparently integrates multiple music streaming providers as sources. When a song is not available in your local Navidrome library, it is automatically fetched from your configured provider, downloaded, and served to your Subsonic-compatible client. The downloaded song is then added to your library, making it available locally for future listens.
 
@@ -37,34 +59,29 @@ The upstream sync workflow requires a repository secret named `SYNC_TOKEN`. The 
 
 | Provider | Credentials Required | Max Quality | Playlist Support |
 |----------|---------------------|-------------|------------------|
-| [Deezer](https://www.deezer.com/) (default) | Yes | FLAC 16-bit | Yes |
+| [Deezer](https://www.deezer.com/) | Yes | FLAC 16-bit | Yes |
 | [Qobuz](https://www.qobuz.com/) | Yes | FLAC 24-bit/192kHz | Yes |
 | [Tidal](https://tidal.com/) | Yes | FLAC 24-bit/192kHz | Yes |
 | [Yandex Music](https://music.yandex.ru) | Yes | FLAC 16-bit | Yes |
+<<<<<<< HEAD
 | [GD Studio](https://music-api.gdstudio.xyz) | No | up to FLAC 24-bit (source-dependent) | No |
 | [SquidWTF](https://squid.wtf/) (Qobuz, Tidal) | No | Source-dependent | Tidal |
 | [Apple Music](https://music.apple.com/) via [alacarte](https://github.com/sosjalapeno/alacarte) | An alacarte instance | ALAC / FLAC 24-bit/192kHz | Yes |
 
 > **⚠️ SquidWTF is deprecated.** The upstream squid.wtf music services are down. The Qobuz backend no longer resolves and public Tidal instances only serve search results and 30-second previews. The Amazon Music and Deemix backends have been removed. The provider is kept for users running a self-hosted Tidal instance and may be removed in a future release. The default provider is now Deezer, and Tidal is available as a native provider that streams from your own account.
+=======
+| [Apple Music](https://music.apple.com/) | Yes | ALAC 24-bit/192kHz | Yes |
+| [YouTube Music](https://music.youtube.com/) (default) | No | AAC 128 kbps | Yes |
+>>>>>>> upstream/dev
 
 Several providers can be enabled at once, see [Multiple providers](#multiple-providers). Details per provider: [docs/supported-music-providers.md](docs/supported-music-providers.md).
-
-## Compatible Clients
-
-| Platform | Clients |
-|----------|---------|
-| **Desktop** | [Aonsoku](https://github.com/victoralvesf/aonsoku), [Feishin](https://github.com/jeffvli/feishin), [Supersonic](https://github.com/dweymouth/supersonic), [Subplayer](https://github.com/peguerosdc/subplayer), [Aurial](https://github.com/shrimpza/aurial), [Navis](https://github.com/Porthorion/Navis), [NaviBeat](https://navibeat.app) |
-| **Android** | [Navic](https://github.com/paigely/Navic), [Tempus](https://github.com/eddyizm/tempus), [Substreamer](https://substreamerapp.com/), [Yuzic](https://github.com/eftpmc/yuzic), [Wavio](https://github.com/Joel-Mercier/wavio), [Navis](https://github.com/Porthorion/Navis), [NaviBeat](https://navibeat.app) |
-| **iOS** | [Navic](https://github.com/paigely/Navic), [Narjo](https://www.reddit.com/r/NarjoApp/), [BeatsX](https://apps.apple.com/fr/app/beatsx/id6745130542), [Yuzic](https://github.com/eftpmc/yuzic), [NaviBeat](https://navibeat.app) |
-
-See the [Compatible Clients](https://github.com/V1ck3s/octo-fiesta/wiki/Compatible-Clients) wiki page for details and incompatible clients.
 
 ## Quick Start
 
 ### Requirements
 
 - A running [Navidrome](https://www.navidrome.org/) server (or other Subsonic-compatible server)
-- Docker and Docker Compose (recommended) or [.NET 9.0 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
+- Docker and Docker Compose (recommended) or [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 
 ### Docker Installation
 
@@ -114,8 +131,8 @@ Key general settings:
 - [Getting Deezer Credentials (ARL Token)](https://github.com/V1ck3s/octo-fiesta/wiki/Getting-Deezer-Credentials-(ARL-Token))
 - [Getting Qobuz Credentials (User ID & Token)](https://github.com/V1ck3s/octo-fiesta/wiki/Getting-Qobuz-Credentials-(User-ID-&-Token))
 - [Getting Tidal Credentials (OAuth Tokens)](https://github.com/V1ck3s/octo-fiesta/wiki/Getting-Tidal-Credentials-(OAuth-Tokens))
-- **SquidWTF** (deprecated): No credentials needed
-- **Yandex**: credentials may be obtained by authorizing official Yandex Music OAuth client [here](https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d). After authorization OAuth token will appear in the address bar in `#access_token=` fragment
+- [Getting Yandex Credentials (OAuth Token)](https://github.com/V1ck3s/octo-fiesta/wiki/Getting-Yandex-Credentials-(OAuth-Token))
+- [Getting Apple Music Credentials (alacarte Token)](https://github.com/V1ck3s/octo-fiesta/wiki/Getting-Apple-Music-Credentials-(alacarte-Token))
 
 ### GDStudio
 
@@ -165,21 +182,13 @@ This — and the equivalent `<PROVIDER>__DownloadPath` for any other provider (`
 
 ## Architecture
 
-```
-┌─────────────────┐     ┌──────────────────┐     ┌─────────────────┐
-│  Subsonic       │────▶│   Octo-Fiesta    │────▶│   Navidrome     │
-│  Client         │◀────│   (Proxy)        │◀────│   Server        │
-│  (Aonsoku)      │     │                  │     │                 │
-└─────────────────┘     └────────┬─────────┘     └─────────────────┘
-                                 │
-                                 ▼
-                        ┌─────────────────┐
-                        │ Music Providers │
-                        │  - Deezer       │
-                        │  - Qobuz        │
-                        │  - Tidal        │
-                        │  - Yandex       │
-                        └─────────────────┘
+```mermaid
+flowchart LR
+    client["Subsonic client"] <--> octo["octo-fiesta<br/>proxy"]
+    octo <--> navidrome["Navidrome<br/>Subsonic server"]
+    octo -- "search, stream" --> providers["Music providers"]
+    octo -- "downloads" --> library[("Music library")]
+    navidrome -- "scans" --> library
 ```
 
 ## Limitations
@@ -223,7 +232,12 @@ GPL-3.0
 - [Navidrome](https://www.navidrome.org/) - The excellent self-hosted music server
 - [Deezer](https://www.deezer.com/) - Music streaming service
 - [Qobuz](https://www.qobuz.com/) - Hi-Res music streaming service
-- [SquidWTF](https://squid.wtf/) - Third-party music API service
+- [hifi-api](https://github.com/binimum/hifi-api) - Self-hosted Tidal API
 - [Yandex Music](https://music.yandex.com) - Music streaming service
+<<<<<<< HEAD
 - [GD Studio/GD音乐台](https://music-api.gdstudio.xyz) - Third-party music API service
+=======
+- [alacarte](https://github.com/norifm/alacarte) - Self-hosted Apple Music downloader
+- [YoutubeExplode](https://github.com/Tyrrrz/YoutubeExplode) - YouTube streams in .NET
+>>>>>>> upstream/dev
 - [Subsonic API](http://www.subsonic.org/pages/api.jsp) - The API specification
