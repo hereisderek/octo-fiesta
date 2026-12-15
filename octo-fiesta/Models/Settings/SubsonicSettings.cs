@@ -128,7 +128,7 @@ public enum MusicService
     YouTubeMusic
 }
 
-public class SubsonicSettings
+public partial class SubsonicSettings
 {
     public string? Url { get; set; }
 
@@ -252,6 +252,13 @@ public class SubsonicSettings
     public bool AutoUpgradeQuality { get; set; } = false;
 
     /// <summary>
+    /// What to do when a download would land on a file name that already exists (default: false)
+    /// Environment variable: ALLOW_BITRATE_UPGRADE
+    /// false: skip the download and keep the existing file.
+    /// true: download only if the new track has a higher bitrate than the existing file,
+    /// and replace the file once the download completes.
+    /// </summary>
+    public bool AllowBitrateUpgrade { get; set; } = false;
     /// Play a track that is not downloaded yet while it downloads (default: false)
     /// Environment variable: STREAM_WHILE_DOWNLOADING
     /// Works with providers that announce the file size: Deezer, Qobuz, Yandex, and Tidal at LOSSLESS.

@@ -9,7 +9,7 @@ namespace octo_fiesta.Services.Local;
 /// <summary>
 /// Interface for local music library management
 /// </summary>
-public interface ILocalLibraryService
+public partial interface ILocalLibraryService
 {
     /// <summary>
     /// Checks if an external song already exists locally

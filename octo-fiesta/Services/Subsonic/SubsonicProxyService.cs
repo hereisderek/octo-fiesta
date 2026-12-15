@@ -220,7 +220,8 @@ public class SubsonicProxyService
     /// </summary>
     public async Task<IActionResult> RelayStreamAsync(
         Dictionary<string, string> parameters,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string endpoint = "rest/stream")
     {
         try
         {

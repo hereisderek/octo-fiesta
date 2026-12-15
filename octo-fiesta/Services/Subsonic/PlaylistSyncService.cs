@@ -17,8 +17,8 @@ public class PlaylistSyncService
     private readonly IMusicMetadataService? _deezerMetadataService;
     private readonly IMusicMetadataService? _qobuzMetadataService;
     private readonly IMusicMetadataService? _tidalMetadataService;
-    private readonly IMusicMetadataService? _yandexMetadataService;
     private readonly IMusicMetadataService? _appleMusicMetadataService;
+    private readonly IMusicMetadataService? _yandexMetadataService;
     private readonly IMusicMetadataService? _youTubeMusicMetadataService;
     private readonly IEnumerable<IDownloadService> _downloadServices;
     private readonly IConfiguration _configuration;
@@ -53,7 +53,9 @@ public class PlaylistSyncService
         _appleMusicMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("AppleMusic"));
         _youTubeMusicMetadataService = metadataServices.FirstOrDefault(s => ProviderTypeName(s).Contains("YouTubeMusic"));
         
-        _downloadServices = downloadServices;
+        _downloadServices = downloadServices
+            .SelectMany(s => s is Composite.CompositeDownloadService c ? c.Providers.Select(p => p.Service) : [s])
+            .ToList();
         _configuration = configuration;
         _subsonicSettings = subsonicSettings.Value;
         _logger = logger;
@@ -84,8 +86,8 @@ public class PlaylistSyncService
             "deezer" when _deezerMetadataService != null => _deezerMetadataService,
             "qobuz" when _qobuzMetadataService != null => _qobuzMetadataService,
             "tidal" when _tidalMetadataService != null => _tidalMetadataService,
-            "yandex" when _yandexMetadataService != null => _yandexMetadataService,
             "applemusic" when _appleMusicMetadataService != null => _appleMusicMetadataService,
+            "yandex" when _yandexMetadataService != null => _yandexMetadataService,
             "youtubemusic" when _youTubeMusicMetadataService != null => _youTubeMusicMetadataService,
             _ => null
         };

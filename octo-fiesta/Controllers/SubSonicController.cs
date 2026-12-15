@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Common = octo_fiesta.Services.Common;
+using Microsoft.AspNetCore.Mvc;
 using System.Xml.Linq;
 using System.Text;
 using System.Text.Json;
@@ -31,7 +32,7 @@ public partial class SubsonicController : ControllerBase
     private readonly SubsonicProxyService _proxyService;
     private readonly PlaylistSyncService? _playlistSyncService;
     private readonly ILyricsService? _lyricsService;
-    private readonly ExternalCoverArtService _coverArt;
+    private readonly Common.ExternalCoverArtService _coverArt;
     private readonly ILogger<SubsonicController> _logger;
     private readonly IHostApplicationLifetime _hostApplicationLifetime;
 
@@ -48,7 +49,7 @@ public partial class SubsonicController : ControllerBase
         ILogger<SubsonicController> logger,
         PlaylistSyncService? playlistSyncService = null,
         ILyricsService? lyricsService = null,
-        ExternalCoverArtService? coverArt = null)
+        Common.ExternalCoverArtService? coverArt = null)
     {
         _subsonicSettings = subsonicSettings.Value;
         _metadataService = metadataService;
@@ -62,8 +63,8 @@ public partial class SubsonicController : ControllerBase
         _playlistSyncService = playlistSyncService;
         _lyricsService = lyricsService;
         _logger = logger;
-        _coverArt = coverArt ?? new ExternalCoverArtService(metadataService,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<ExternalCoverArtService>.Instance,
+        _coverArt = coverArt ?? new Common.ExternalCoverArtService(metadataService,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Common.ExternalCoverArtService>.Instance,
             settings: subsonicSettings);
 
         if (string.IsNullOrWhiteSpace(_subsonicSettings.Url))
@@ -189,34 +190,22 @@ public partial class SubsonicController : ControllerBase
     }
 
     /// <summary>
-    /// download is what some clients use to save a song for offline play. For an external
-    /// song it is served like stream (fetched on the fly, then kept in the library);
-    /// anything else (local songs, albums, playlists) goes to the Subsonic server as before.
-    /// </summary>
-    [HttpGet, HttpPost]
-    [Route("rest/download")]
-    [Route("rest/download.view")]
-    public async Task<IActionResult> Download()
-    {
-        var parameters = await ExtractAllParameters();
-        var id = parameters.GetValueOrDefault("id", "");
-        var (isExternal, _, type, _) = _localLibraryService.ParseExternalId(id);
-
-        if (isExternal && type == "song")
-        {
-            return await Stream();
-        }
-
-        return await GenericEndpoint(Request.Path.Value?.TrimStart('/') ?? "rest/download");
-    }
-
-    /// <summary>
     /// Downloads on-the-fly if needed.
     /// </summary>
     [HttpGet, HttpPost]
     [Route("rest/stream")]
     [Route("rest/stream.view")]
-    public async Task<IActionResult> Stream()
+    public async Task<IActionResult> Stream() => await DeliverMediaAsync(isDownload: false);
+
+    /// <summary>
+    /// Downloads a song file on-the-fly if needed (Subsonic download endpoint).
+    /// </summary>
+    [HttpGet, HttpPost]
+    [Route("rest/download")]
+    [Route("rest/download.view")]
+    public async Task<IActionResult> Download() => await DeliverMediaAsync(isDownload: true);
+
+    private async Task<IActionResult> DeliverMediaAsync(bool isDownload)
     {
         var parameters = await ExtractAllParameters();
         var id = parameters.GetValueOrDefault("id", "");
@@ -227,6 +216,7 @@ public partial class SubsonicController : ControllerBase
         }
 
         var (isExternal, provider, externalId) = _localLibraryService.ParseSongId(id);
+        var relayEndpoint = isDownload ? "rest/download" : "rest/stream";
 
         if (!isExternal)
         {
@@ -237,7 +227,7 @@ public partial class SubsonicController : ControllerBase
                 await QueueQualityUpgradeAsync(id);
             }
 
-            return await _proxyService.RelayStreamAsync(parameters, HttpContext.RequestAborted);
+            return await _proxyService.RelayStreamAsync(parameters, HttpContext.RequestAborted, relayEndpoint);
         }
 
         // The player asks for the cover as playback starts; have it ready by then
@@ -254,12 +244,18 @@ public partial class SubsonicController : ControllerBase
             }
 
             parameters["id"] = ownedSongId;
-            return await _proxyService.RelayStreamAsync(parameters, HttpContext.RequestAborted);
+            return await _proxyService.RelayStreamAsync(parameters, HttpContext.RequestAborted, relayEndpoint);
         }
 
         // Otherwise download from the provider and stream (quality upgrade logic applies)
         try
         {
+            var externalCoverArtService = GetExternalCoverArtService();
+            if (externalCoverArtService != null)
+            {
+                await externalCoverArtService.MarkAlbumDownloadStartedAsync(provider!, externalId!);
+            }
+
             // The download is deliberately not tied to RequestAborted: a client that gives up
             // (or skips) would otherwise kill the download, drop the partial file, and restart
             // from zero on every retry. Only application shutdown cancels it. For providers that
@@ -271,7 +267,8 @@ public partial class SubsonicController : ControllerBase
         }
         catch (Exception ex)
         {
-            return StatusCode(500, new { error = $"Failed to stream: {ex.Message}" });
+            var actionName = isDownload ? "download" : "stream";
+            return StatusCode(500, new { error = $"Failed to {actionName}: {ex.Message}" });
         }
     }
 
@@ -437,11 +434,17 @@ public partial class SubsonicController : ControllerBase
         var (isExternal, provider, externalId) = _localLibraryService.ParseSongId(id);
 
         // Local track, or lyrics feature disabled: let the real Subsonic server answer.
+        // Feishin (and similar) crash on Subsonic "data not found"; return an empty lyrics list.
         if (!isExternal || _lyricsService is not { Enabled: true })
         {
             try
             {
                 var result = await _proxyService.RelayAsync("rest/getLyricsBySongId", parameters);
+                if (IsSubsonicDataNotFound(result.Body, format))
+                {
+                    return _responseBuilder.CreateLyricsBySongIdResponse(format, null);
+                }
+
                 var contentType = result.ContentType ?? $"application/{format}";
                 return File(result.Body, contentType);
             }
@@ -694,19 +697,50 @@ public partial class SubsonicController : ControllerBase
             return true;
         }
 
-        if (!ExtendsAtWordBoundary(candidateKey, artistKey))
+        if (ExtendsAtWordBoundary(candidateKey, artistKey))
         {
-            return false;
+            var suffix = candidateKey[artistKey.Length..].TrimStart();
+            if (suffix.StartsWith('&') || suffix.StartsWith(','))
+            {
+                return true;
+            }
+
+            var firstWord = suffix.Split(' ')[0].Trim('.');
+            if (CollaborationWords.Contains(firstWord))
+            {
+                return true;
+            }
         }
 
-        var suffix = candidateKey[artistKey.Length..].TrimStart();
-        if (suffix.StartsWith('&') || suffix.StartsWith(','))
+        // Also check if candidateArtist is a multi-artist list (e.g. "Artist1, Artist2" or "Artist1 & Artist2")
+        // and one of the artist tokens matches or collaborates with artistName
+        var tokens = candidateArtist?.Split(new[] { ',', '&', '/', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens != null && tokens.Length > 1)
         {
-            return true;
+            foreach (var token in tokens)
+            {
+                var tokenKey = StringNormalizer.CreateComparisonKey(token);
+                if (tokenKey == artistKey)
+                {
+                    return true;
+                }
+                if (ExtendsAtWordBoundary(tokenKey, artistKey))
+                {
+                    var suffix = tokenKey[artistKey.Length..].TrimStart();
+                    if (suffix.StartsWith('&') || suffix.StartsWith(','))
+                    {
+                        return true;
+                    }
+                    var firstWord = suffix.Split(' ')[0].Trim('.');
+                    if (CollaborationWords.Contains(firstWord))
+                    {
+                        return true;
+                    }
+                }
+            }
         }
 
-        var firstWord = suffix.Split(' ')[0].Trim('.');
-        return CollaborationWords.Contains(firstWord);
+        return false;
     }
 
     /// <summary>
@@ -1144,7 +1178,7 @@ public partial class SubsonicController : ControllerBase
     #region Helper Methods
 
     // A provider cover never changes under its id, so clients may keep it
-    private FileContentResult CoverResult(ExternalCoverArtService.CoverImage cover)
+    private FileContentResult CoverResult(Common.ExternalCoverArtService.CoverImage cover)
     {
         Response.Headers.CacheControl = "public, max-age=86400";
         return File(cover.Data, cover.ContentType);
@@ -1530,6 +1564,7 @@ public partial class SubsonicController : ControllerBase
             localArtists, 
             externalResult,
             playlistResult,
+            mappings,
             isJson);
 
         if (isJson)

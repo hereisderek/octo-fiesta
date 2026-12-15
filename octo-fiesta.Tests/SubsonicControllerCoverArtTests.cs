@@ -108,7 +108,7 @@ public class SubsonicControllerCoverArtTests
         var coverFactory = new Mock<IHttpClientFactory>();
         coverFactory.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(_covers, disposeHandler: false));
 
-        var coverArt = new ExternalCoverArtService(_metadata.Object, NullLogger<ExternalCoverArtService>.Instance,
+        var coverArt = new octo_fiesta.Services.Common.ExternalCoverArtService(_metadata.Object, NullLogger<octo_fiesta.Services.Common.ExternalCoverArtService>.Instance,
             coverFactory.Object, settings);
 
         var controller = new SubsonicController(

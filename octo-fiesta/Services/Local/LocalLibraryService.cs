@@ -15,7 +15,7 @@ namespace octo_fiesta.Services.Local;
 /// Local library service implementation
 /// Uses a simple JSON file to store mappings (can be replaced with a database)
 /// </summary>
-public class LocalLibraryService : ILocalLibraryService
+public partial class LocalLibraryService : ILocalLibraryService
 {
     private readonly string _mappingFilePath;
     private readonly string _downloadDirectory;
@@ -264,39 +264,6 @@ public class LocalLibraryService : ILocalLibraryService
         return null;
     }
 
-    public async Task RegisterDownloadedSongAsync(Song song, string localPath, string? downloadedQuality = null)
-    {
-        if (song.ExternalProvider == null || song.ExternalId == null) return;
-        
-        // Load mappings first (this acquires the lock internally if needed)
-        var mappings = await LoadMappingsAsync();
-        
-        await _lock.WaitAsync();
-        try
-        {
-            var key = $"{song.ExternalProvider}:{song.ExternalId}";
-            
-            mappings[key] = new LocalSongMapping
-            {
-                ExternalProvider = song.ExternalProvider,
-                ExternalId = song.ExternalId,
-                LocalPath = localPath,
-                Title = song.Title,
-                Artist = song.Artist,
-                Album = song.Album,
-                Isrc = string.IsNullOrWhiteSpace(song.Isrc) ? null : song.Isrc,
-                DownloadedAt = DateTime.UtcNow,
-                DownloadedQuality = downloadedQuality
-            };
-            
-            await SaveMappingsAsync(mappings);
-        }
-        finally
-        {
-            _lock.Release();
-        }
-    }
-    
     public async Task MarkUpgradeUnavailableAsync(string externalProvider, string externalId, string targetQuality)
     {
         var mappings = await LoadMappingsAsync();

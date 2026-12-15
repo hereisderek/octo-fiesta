@@ -1,3 +1,4 @@
+using octo_fiesta.Services.Common;
 using Microsoft.AspNetCore.Mvc;
 using System.Xml.Linq;
 using System.Text.Json;
@@ -831,7 +832,7 @@ public class SubsonicResponseBuilder
         if (song != null)
         {
             var (suffix, _, br) = GetSuffixContentTypeAndBitrate(song);
-            container = suffix;
+            container = br > 0 ? suffix : "mp3"; // br == 0: no file yet, the suffix is only the origin label
             bitRate = br > 0 ? br : 128;
             // A downloaded .m4a is assumed to hold AAC; its extension can't tell FLAC-in-MP4 apart.
             codec = string.IsNullOrEmpty(song.LocalPath) && !song.IsLocal && song.ExpectedFormat is { } expected
@@ -887,15 +888,19 @@ public class SubsonicResponseBuilder
         }
 
         // Not downloaded yet: what the provider is expected to deliver. Clients size their
-        // buffers and pick a decoder from this, so a FLAC stream announced as 128 kbps MP3
-        // starts choppy.
+        // buffers and pick a decoder from this.
         if (song.ExpectedFormat is { } expected)
         {
             return (expected.Suffix, expected.ContentType, expected.BitRate);
         }
 
-        // Providers that cannot tell
-        return ("mp3", "audio/mpeg", 128);
+        // Providers that cannot tell: the suffix says where the track comes from,
+        // e.g. "AppleMusic" or, for an aggregator with per-source ids ("apple~123"), "GDStudio-Apple".
+        var origin = Enum.TryParse<octo_fiesta.Models.Settings.MusicService>(song.ExternalProvider, ignoreCase: true, out var service)
+            ? service.ToString() : song.ExternalProvider ?? "Remote";
+        if (song.ExternalId is { } id && id.IndexOf('~') is > 0 and var tilde)
+            origin += "-" + char.ToUpperInvariant(id[0]) + id[1..tilde];
+        return (origin, "audio/mpeg", 0);
     }
 
     private object ConvertJsonValue(JsonElement value)
