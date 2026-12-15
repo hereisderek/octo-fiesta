@@ -8,9 +8,6 @@ namespace octo_fiesta.Controllers;
 
 public partial class SubsonicController
 {
-    private IExternalCoverArtService? GetExternalCoverArtService()
-        => HttpContext.RequestServices?.GetService<IExternalCoverArtService>();
-
     /// <summary>
     /// Reports playback state while resolving external song IDs to local IDs.
     /// </summary>

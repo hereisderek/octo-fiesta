@@ -198,12 +198,26 @@ public partial class SubsonicController : ControllerBase
     public async Task<IActionResult> Stream() => await DeliverMediaAsync(isDownload: false);
 
     /// <summary>
-    /// Downloads a song file on-the-fly if needed (Subsonic download endpoint).
+    /// download is what some clients use to save a song for offline play. For an external
+    /// song it is served like stream (fetched on the fly, then kept in the library);
+    /// anything else (local songs, albums, playlists) goes to the Subsonic server as before.
     /// </summary>
     [HttpGet, HttpPost]
     [Route("rest/download")]
     [Route("rest/download.view")]
-    public async Task<IActionResult> Download() => await DeliverMediaAsync(isDownload: true);
+    public async Task<IActionResult> Download()
+    {
+        var parameters = await ExtractAllParameters();
+        var id = parameters.GetValueOrDefault("id", "");
+        var (isExternalSong, _, _) = _localLibraryService.ParseSongId(id);
+
+        if (isExternalSong)
+        {
+            return await DeliverMediaAsync(isDownload: true);
+        }
+
+        return await GenericEndpoint(Request.Path.Value?.TrimStart('/') ?? "rest/download");
+    }
 
     private async Task<IActionResult> DeliverMediaAsync(bool isDownload)
     {
@@ -250,12 +264,6 @@ public partial class SubsonicController : ControllerBase
         // Otherwise download from the provider and stream (quality upgrade logic applies)
         try
         {
-            var externalCoverArtService = GetExternalCoverArtService();
-            if (externalCoverArtService != null)
-            {
-                await externalCoverArtService.MarkAlbumDownloadStartedAsync(provider!, externalId!);
-            }
-
             // The download is deliberately not tied to RequestAborted: a client that gives up
             // (or skips) would otherwise kill the download, drop the partial file, and restart
             // from zero on every retry. Only application shutdown cancels it. For providers that
@@ -1564,7 +1572,6 @@ public partial class SubsonicController : ControllerBase
             localArtists, 
             externalResult,
             playlistResult,
-            mappings,
             isJson);
 
         if (isJson)

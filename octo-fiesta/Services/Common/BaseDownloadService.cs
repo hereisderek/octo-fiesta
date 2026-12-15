@@ -987,8 +987,15 @@ public abstract class BaseDownloadService : IDownloadService, IDisposable
             // Only register and scan if NOT in cache mode
             if (!isCache)
             {
-                await LocalLibraryService.RegisterDownloadedSongAsync(
-                    song, localPath, downloadResult.DownloadedQuality, navidromeUploadId);
+                if (navidromeUploadId == null)
+                {
+                    await LocalLibraryService.RegisterDownloadedSongAsync(song, localPath, downloadResult.DownloadedQuality);
+                }
+                else
+                {
+                    await LocalLibraryService.RegisterDownloadedSongAsync(
+                        song, localPath, downloadResult.DownloadedQuality, navidromeUploadId);
+                }
 
                 // The upload API ingests the track immediately, so no scan is needed in that path.
                 if (navidromeUploadId == null)

@@ -19,9 +19,9 @@ public class MusicServicesSettingTests
     }
 
     [Fact]
-    public void Default_IsDeezer()
+    public void Default_IsYouTubeMusic()
     {
-        Assert.Equal([MusicService.Deezer], SubsonicSettings.ParseMusicServices(new SubsonicSettings().MusicServices, out _));
+        Assert.Equal([MusicService.YouTubeMusic], SubsonicSettings.ParseMusicServices(new SubsonicSettings().MusicServices, out _));
     }
 
     [Theory]
@@ -46,8 +46,8 @@ public class MusicServicesSettingTests
     }
 
     [Fact]
-    public void Parse_BlankMeansDeezer()
+    public void Parse_BlankMeansDefault()
     {
-        Assert.Equal([MusicService.Deezer], SubsonicSettings.ParseMusicServices("  ", out _));
+        Assert.Equal([MusicService.YouTubeMusic], SubsonicSettings.ParseMusicServices("  ", out _));
     }
 }
