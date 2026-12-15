@@ -125,7 +125,12 @@ public enum MusicService
     /// <summary>
     /// YouTube Music, without an account
     /// </summary>
-    YouTubeMusic
+    YouTubeMusic,
+
+    /// <summary>
+    /// GD Studio aggregator API (netease, joox, bilibili, ...)
+    /// </summary>
+    GDStudio
 }
 
 public partial class SubsonicSettings
@@ -206,11 +211,38 @@ public partial class SubsonicSettings
     public CoverArtSize CoverArtSize { get; set; } = CoverArtSize.Display;
     
     /// <summary>
-    /// Music service to use (default: YouTubeMusic)
+    /// Music service(s) to use (default: YouTubeMusic)
     /// Environment variable: MUSIC_SERVICE
-    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "AppleMusic", "YouTubeMusic"
+    /// Values: "Deezer", "Qobuz", "Tidal", "Yandex", "AppleMusic", "YouTubeMusic", "GDStudio".
+    /// Several can be combined with "," (e.g. "Deezer,Qobuz"): searches are merged and
+    /// providers without valid credentials are skipped with a warning.
     /// </summary>
-    public MusicService MusicService { get; set; } = MusicService.YouTubeMusic;
+    [Microsoft.Extensions.Configuration.ConfigurationKeyName("MusicService")]
+    public string MusicServices { get; set; } = MusicService.YouTubeMusic.ToString();
+
+    /// <summary>The first configured service (read-only, not bound from configuration).</summary>
+    public MusicService MusicService =>
+        ParseMusicServices(MusicServices, out _) is [var first, ..] ? first : MusicService.YouTubeMusic;
+
+    /// <summary>
+    /// Parses a ","-separated list (also "|" or ";") (case-insensitive) into distinct services; unrecognised
+    /// entries are reported in <paramref name="unknown"/>. Blank input means the default service.
+    /// </summary>
+    public static List<MusicService> ParseMusicServices(string? value, out List<string> unknown)
+    {
+        unknown = [];
+        var result = new List<MusicService>();
+        foreach (var part in (value ?? "").Split(['|', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (Enum.TryParse<MusicService>(part, ignoreCase: true, out var svc) && Enum.IsDefined(svc))
+            {
+                if (!result.Contains(svc)) result.Add(svc);
+            }
+            else unknown.Add(part);
+        }
+        if (result.Count == 0 && unknown.Count == 0) result.Add(MusicService.YouTubeMusic);
+        return result;
+    }
     
     /// <summary>
     /// Storage mode for downloaded files (default: Permanent)
